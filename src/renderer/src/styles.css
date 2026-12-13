@@ -1,0 +1,48 @@
+/* Tymczasowe tokeny. Zostaną podmienione na BasicUI (@nimo/basic-ui). */
+:root {
+  color-scheme: dark;
+  --bg: #17181b;
+  --bg-sidebar: #111214;
+  --panel: #202226;
+  --panel-border: #2c2f35;
+  --text: #e8e9ec;
+  --text-muted: #9a9ea8;
+  --accent: #e8453c;
+  --accent-text: #ffffff;
+  --radius: 10px;
+  --unit-s: 8px;
+  --unit-m: 16px;
+  --unit-l: 24px;
+  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+}
+
+/* Jasny motyw włączany w ustawieniach (etap 4). */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --bg-sidebar: #e9ebef;
+  --panel: #ffffff;
+  --panel-border: #dfe2e7;
+  --text: #1b1d21;
+  --text-muted: #5d6470;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+}
+
+button {
+  font: inherit;
+}

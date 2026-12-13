@@ -1,0 +1,30 @@
+appId: pl.nimo.mailowo
+productName: Mailowo
+copyright: Copyright © 2026 nimo
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+  artifactName: Mailowo-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Mailowo
+  deleteAppDataOnUninstall: false
+# Instalatory i latest.yml trafiają do publicznego repo, z którego czyta auto-aktualizator.
+# Kod zostaje w prywatnym nimoCreator/mailowo.
+publish:
+  provider: github
+  owner: nimoCreator
+  repo: mailowo-releases
+  releaseType: release
