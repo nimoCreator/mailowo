@@ -60,6 +60,27 @@
     </div>
     <p class="muted">{{ t('settings.memoryHint') }}</p>
 
+    <h3>{{ t('mcp.title') }}</h3>
+    <div class="mcp" :class="{ on: settings.mcpEnabled }">
+      <label class="check">
+        <input type="checkbox" :checked="settings.mcpEnabled" @change="toggleMcp" />
+        <strong>{{ t('mcp.enable') }}</strong>
+      </label>
+      <p class="muted">{{ t('mcp.about') }}</p>
+      <template v-if="settings.mcpEnabled && mcpInfo">
+        <div class="status"><span class="dot" :class="{ live: mcpInfo.running }"></span>{{ mcpInfo.running ? t('mcp.running') : t('mcp.stopped') }}</div>
+        <div class="mcp-actions">
+          <button class="btn primary small" :disabled="mcpInfo.desktopInstalled && !mcpMsg" @click="installDesktop">
+            {{ mcpInfo.desktopInstalled ? '✓ ' + t('mcp.alreadyInstalled') : '✨ ' + t('mcp.installDesktop') }}
+          </button>
+          <button class="btn small" @click="copy(mcpInfo.desktopConfig)">{{ t('mcp.copyConfig') }}</button>
+          <button class="btn small" @click="copy(mcpInfo.codeCommand)">{{ t('mcp.copyCommand') }}</button>
+        </div>
+        <p v-if="mcpMsg" class="note">{{ mcpMsg }}</p>
+        <p class="muted">{{ t('mcp.try') }}</p>
+      </template>
+    </div>
+
     <h3>{{ t('settings.about') }}</h3>
     <div class="about">
       <div>
@@ -77,14 +98,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import Modal from './Modal.vue'
 import LanguageSwitch from './LanguageSwitch.vue'
 import { t } from '@/i18n'
 import type { MessageKey } from '@root/src/shared/i18n'
-import type { AppInfo, Settings, Theme, UpdateStatus } from '@root/src/shared/types'
+import type { AppInfo, McpInfo, Settings, Theme, UpdateStatus } from '@root/src/shared/types'
 
-defineProps<{ settings: Settings }>()
+const props = defineProps<{ settings: Settings }>()
 defineEmits<{ close: []; whatsNew: [] }>()
 
 const themes: Array<{ id: Theme; label: MessageKey; icon: string }> = [
@@ -132,9 +153,31 @@ const install = (): Promise<void> => window.mailowo.installUpdate()
 const openLogs = (): Promise<void> => window.mailowo.openLogs()
 const testNotify = (): Promise<void> => window.mailowo.testNotification()
 
+const mcpInfo = ref<McpInfo | null>(null)
+const mcpMsg = ref('')
+async function refreshMcp(): Promise<void> {
+  mcpInfo.value = await window.mailowo.getMcpInfo()
+}
+async function toggleMcp(e: Event): Promise<void> {
+  await window.mailowo.updateSettings({ mcpEnabled: (e.target as HTMLInputElement).checked })
+  mcpMsg.value = ''
+  setTimeout(() => void refreshMcp(), 300)
+}
+async function installDesktop(): Promise<void> {
+  const r = await window.mailowo.installMcpDesktop()
+  mcpMsg.value = r.ok ? t('mcp.installed') : r.error ?? ''
+  await refreshMcp()
+}
+async function copy(text: string): Promise<void> {
+  await window.mailowo.copyText(text)
+  mcpMsg.value = t('mcp.copied')
+}
+watch(() => props.settings.mcpEnabled, () => void refreshMcp())
+
 onMounted(async () => {
   off = window.mailowo.onUpdateStatus((s) => (update.value = s))
   info.value = await window.mailowo.getInfo()
+  await refreshMcp()
 })
 onUnmounted(() => off?.())
 </script>
@@ -188,6 +231,62 @@ p.muted {
   padding: var(--unit-m);
   border: 1px solid var(--panel-border);
   border-radius: var(--radius);
+}
+.mcp {
+  padding: var(--unit-m);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  transition:
+    border-color var(--t-rest),
+    background-color var(--t-rest);
+}
+.mcp.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.mcp p.muted {
+  margin: 4px 0 0 26px;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0 26px;
+  font-weight: 600;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.dot.live {
+  background: #8ed14f;
+  box-shadow: 0 0 0 0 rgb(142 209 79 / 0.6);
+  animation: pulse 1.8s infinite;
+}
+@keyframes pulse {
+  70% {
+    box-shadow: 0 0 0 8px rgb(142 209 79 / 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgb(142 209 79 / 0);
+  }
+}
+.mcp-actions .btn:not(.primary) {
+  background: var(--panel);
+}
+.mcp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0 26px;
+}
+.note {
+  margin: 10px 0 0 26px;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12.5px;
 }
 .links {
   display: flex;

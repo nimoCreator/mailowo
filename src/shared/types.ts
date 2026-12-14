@@ -30,9 +30,35 @@ export interface Account {
   notify: boolean
   /** Logowanie Google jako Firefox (gdy zwykły tryb jest blokowany). */
   googleCompat?: boolean
+  /** Dostęp IMAP (tylko do odczytu) dla Claude przez MCP. Hasło jest trzymane osobno, zaszyfrowane. */
+  imap?: ImapConfig | null
 }
 
-export type AccountInput = Pick<Account, 'provider' | 'name' | 'url' | 'color' | 'icon' | 'notify'>
+export interface ImapConfig {
+  host: string
+  port: number
+  secure: boolean
+  user: string
+}
+
+export type AccountInput = Pick<Account, 'provider' | 'name' | 'url' | 'color' | 'icon' | 'notify'> & {
+  imap?: ImapConfig | null
+  /** Nowe hasło IMAP (puste = bez zmian). Nie trafia do pliku ustawień. */
+  imapPassword?: string
+}
+
+export interface McpInfo {
+  enabled: boolean
+  running: boolean
+  /** Konfiguracja do wklejenia w Claude Desktop (claude_desktop_config.json). */
+  desktopConfig: string
+  /** Polecenie dla Claude Code. */
+  codeCommand: string
+  /** Czy Claude Desktop ma już wpis Mailowo. */
+  desktopInstalled: boolean
+}
+
+export type ImapTestResult = { ok: true; mailboxes: number; unseen: number } | { ok: false; error: string }
 
 export type Theme = 'dark' | 'light' | 'system'
 
@@ -46,6 +72,8 @@ export interface Settings {
   sleepAfterMin: number
   /** Co ile minut sprawdzać uśpione konta. */
   checkEveryMin: number
+  /** Lokalny serwer MCP dla Claude. */
+  mcpEnabled: boolean
 }
 
 export type AccountStatus = 'awake' | 'asleep' | 'loading'
@@ -79,6 +107,11 @@ export interface MailowoApi {
   showAccountMenu(id: string): Promise<void>
   updateSettings(patch: Partial<Settings>): Promise<void>
   testNotification(): Promise<void>
+  getMcpInfo(): Promise<McpInfo>
+  installMcpDesktop(): Promise<{ ok: boolean; path?: string; error?: string }>
+  copyText(text: string): Promise<void>
+  testImap(config: ImapConfig, password: string, accountId: string | null): Promise<ImapTestResult>
+  hasImapPassword(accountId: string): Promise<boolean>
   /** Renderer otwiera okno dialogowe: widoki kont trzeba schować, bo przykryłyby dialog. */
   setOverlay(open: boolean): Promise<void>
   setBadge(total: number, overlayPng: string | null, trayPng: string): Promise<void>

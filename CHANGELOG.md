@@ -2,6 +2,13 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.3.0] - 2026-12-15
+
+- Połączenie z Claude przez MCP: w ustawieniach włączasz „Pozwól Claude czytać moją pocztę”, a przycisk „Dodaj do Claude Desktop” sam dopisuje Mailowo do Claude Desktop. Jest też polecenie do skopiowania dla Claude Code.
+- Claude może sprawdzić nieprzeczytane maile ze wszystkich kont i zrobić podsumowanie. Gmail działa od razu po zalogowaniu w Mailowo.
+- Opcjonalny dostęp IMAP w edycji konta („Dostęp dla Claude”): Claude może wtedy szukać i czytać całe wiadomości. Jest przycisk testu połączenia, a hasło szyfruje Windows i zostaje na komputerze.
+- Wszystko działa tylko do odczytu i lokalnie: Claude nie wysyła, nie usuwa i nie oznacza maili jako przeczytane.
+
 ## [0.2.0] - 2026-12-15
 
 - Język polski i angielski: przełącznik z flagami w ustawieniach i na ekranie powitalnym. Przy pierwszym uruchomieniu Mailowo wybiera język systemu.

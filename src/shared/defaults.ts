@@ -8,4 +8,5 @@ export const DEFAULT_SETTINGS: Settings = {
   notifications: true,
   sleepAfterMin: 10,
   checkEveryMin: 5,
+  mcpEnabled: false,
 }

@@ -174,6 +174,7 @@ button {
 input[type='text'],
 input[type='url'],
 input[type='number'],
+input[type='password'],
 select {
   font: inherit;
   color: var(--text);

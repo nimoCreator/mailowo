@@ -1,11 +1,12 @@
 import { app, BrowserWindow, Menu, dialog, Notification, WebContentsView, nativeImage, session, shell, type Session, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { Account, AccountInput, AccountStatus, Settings, UiState } from '../shared/types'
+import type { Account, AccountInput, AccountStatus, ImapConfig, Settings, UiState } from '../shared/types'
 import { provider } from '../shared/providers'
 import { translate, type MessageKey } from '../shared/i18n'
 import { load, save, saveNow, type Persisted } from './store'
 import { log } from './log'
+import { setPassword, deletePassword } from './secrets'
 
 export const SIDEBAR_WIDTH = 76
 const PEEK_TIMEOUT_MS = 45_000
@@ -132,6 +133,10 @@ export class AccountManager {
     }
   }
 
+  unreadOf(id: string): number | null {
+    return this.unread.get(id) ?? null
+  }
+
   total(): number {
     let sum = 0
     for (const a of this.data.accounts) sum += this.unread.get(a.id) ?? 0
@@ -161,7 +166,9 @@ export class AccountManager {
       icon: input.icon ?? null,
       avatar: null,
       notify: input.notify ?? true,
+      imap: cleanImap(input.imap),
     }
+    if (account.imap && input.imapPassword) storePassword(account.id, input.imapPassword)
     this.data.accounts.push(account)
     this.status.set(account.id, 'asleep')
     this.unread.set(account.id, null)
@@ -173,17 +180,24 @@ export class AccountManager {
     const a = this.find(id)
     if (!a) return
     const urlChanged = patch.url !== undefined && normalizeUrl(patch.url) !== a.url
+    const { imapPassword, imap, ...rest } = patch
     Object.assign(a, {
-      ...patch,
+      ...rest,
       name: patch.name !== undefined ? patch.name.trim() || a.name : a.name,
       url: patch.url !== undefined ? normalizeUrl(patch.url) : a.url,
     })
+    if (imap !== undefined) {
+      a.imap = cleanImap(imap)
+      if (!a.imap) deletePassword(id)
+    }
+    if (a.imap && imapPassword) storePassword(id, imapPassword)
     if (urlChanged && this.live.has(id)) this.live.get(id)!.view.webContents.loadURL(a.url)
     this.changed()
   }
 
   async remove(id: string): Promise<void> {
     this.destroyView(id)
+    deletePassword(id)
     this.data.accounts = this.data.accounts.filter((a) => a.id !== id)
     this.unread.delete(id)
     this.status.delete(id)
@@ -648,4 +662,18 @@ export function parseGmailFeed(xml: string, noSubject: string): { count: number 
     })
   }
   return { count: count ? Number(count) : null, entries }
+}
+
+function cleanImap(c: ImapConfig | null | undefined): ImapConfig | null {
+  if (!c || !c.host?.trim() || !c.user?.trim()) return null
+  const port = Math.floor(Number(c.port)) || 993
+  return { host: c.host.trim(), port: Math.max(1, Math.min(65535, port)), secure: c.secure !== false, user: c.user.trim() }
+}
+
+function storePassword(id: string, password: string): void {
+  try {
+    setPassword(id, password)
+  } catch (err) {
+    log.error('cannot store IMAP password', err)
+  }
 }

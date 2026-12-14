@@ -7,6 +7,9 @@ directories:
 files:
   - out/**
   - package.json
+extraResources:
+  - from: resources/mcp-bridge.cjs
+    to: mcp-bridge.cjs
 win:
   target:
     - target: nsis

@@ -56,6 +56,42 @@
       {{ t('account.notify') }}
     </label>
 
+    <details class="imap" :open="imapOn" @toggle="onImapToggle">
+      <summary>
+        <span class="chev">›</span> 🤖 {{ t('imap.title') }}
+        <span v-if="props.account?.imap" class="pill">IMAP ✓</span>
+      </summary>
+      <p class="hint">{{ t('imap.about') }}</p>
+      <div class="imap-grid">
+        <label class="field host">
+          <span>{{ t('imap.host') }}</span>
+          <input v-model="imap.host" type="text" placeholder="imap.example.com" />
+        </label>
+        <label class="field">
+          <span>{{ t('imap.port') }}</span>
+          <input v-model.number="imap.port" type="number" min="1" max="65535" />
+        </label>
+      </div>
+      <label class="field">
+        <span>{{ t('imap.user') }}</span>
+        <input v-model="imap.user" type="text" autocomplete="off" placeholder="name@example.com" />
+      </label>
+      <label class="field">
+        <span>{{ t('imap.password') }}</span>
+        <input v-model="imapPassword" type="password" autocomplete="new-password" :placeholder="hasSavedPassword ? t('imap.passwordSaved') : ''" />
+        <small v-if="form.provider === 'gmail'">
+          {{ t('imap.gmailHint') }}
+          <a href="https://myaccount.google.com/apppasswords" target="_blank">{{ t('imap.gmailLink') }} ↗</a>
+        </small>
+        <small v-else-if="form.provider.startsWith('outlook')">{{ t('imap.outlookHint') }}</small>
+      </label>
+      <div class="imap-actions">
+        <button class="btn small" :disabled="testing" @click="testConnection">{{ testing ? t('imap.testing') : t('imap.test') }}</button>
+        <button v-if="props.account?.imap" class="btn small danger" @click="removeImap">{{ t('imap.remove') }}</button>
+        <span v-if="testResult" class="test" :class="{ good: testResult.ok }">{{ testText }}</span>
+      </div>
+    </details>
+
     <p v-if="error" class="error">{{ error }}</p>
 
     <template #footer>
@@ -71,7 +107,7 @@ import Modal from './Modal.vue'
 import AccountAvatar from './AccountAvatar.vue'
 import { t } from '@/i18n'
 import { COLORS, PROVIDERS, provider } from '@root/src/shared/providers'
-import type { Account, AccountInput, ProviderId } from '@root/src/shared/types'
+import type { Account, AccountInput, ImapConfig, ImapTestResult, ProviderId } from '@root/src/shared/types'
 
 const props = defineProps<{ account?: Account | null }>()
 const emit = defineEmits<{ close: []; save: [input: AccountInput] }>()
@@ -81,6 +117,58 @@ const providerLabel = (id: ProviderId): string => t(`provider.${id}`)
 const nameInput = ref<HTMLInputElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const error = ref('')
+
+const IMAP_HOSTS: Record<ProviderId, string> = {
+  gmail: 'imap.gmail.com',
+  'outlook-work': 'outlook.office365.com',
+  'outlook-personal': 'outlook.office365.com',
+  custom: '',
+}
+const imapOn = ref(!!props.account?.imap)
+const imapRemoved = ref(false)
+const imap = reactive<ImapConfig>(
+  props.account?.imap ? { ...props.account.imap } : { host: IMAP_HOSTS[props.account?.provider ?? 'gmail'], port: 993, secure: true, user: '' },
+)
+const imapPassword = ref('')
+const hasSavedPassword = ref(false)
+const testing = ref(false)
+const testResult = ref<ImapTestResult | null>(null)
+const testText = computed(() => {
+  const r = testResult.value
+  if (!r) return ''
+  return r.ok ? t('imap.ok', { boxes: r.mailboxes, unseen: r.unseen }) : t('imap.fail', { error: r.error })
+})
+
+function onImapToggle(e: Event): void {
+  imapOn.value = (e.target as HTMLDetailsElement).open
+}
+
+function imapFilled(): boolean {
+  return !!imap.host.trim() && !!imap.user.trim() && (!!imapPassword.value || hasSavedPassword.value)
+}
+
+async function testConnection(): Promise<void> {
+  if (!imapFilled()) {
+    testResult.value = { ok: false, error: t('imap.errFields') }
+    return
+  }
+  testing.value = true
+  testResult.value = null
+  try {
+    testResult.value = await window.mailowo.testImap({ ...imap, port: Number(imap.port) || 993, secure: Number(imap.port) !== 143 }, imapPassword.value, props.account?.id ?? null)
+  } finally {
+    testing.value = false
+  }
+}
+
+function removeImap(): void {
+  imapRemoved.value = true
+  imap.user = ''
+  imapPassword.value = ''
+  hasSavedPassword.value = false
+  imapOn.value = false
+  testResult.value = null
+}
 
 const form = reactive<AccountInput>(
   props.account
@@ -105,6 +193,7 @@ const preview = computed(() => ({
 
 function pickProvider(id: ProviderId): void {
   form.provider = id
+  if (!props.account?.imap) imap.host = IMAP_HOSTS[id]
   if (!form.icon) form.color = provider(id).color
   error.value = ''
   void nextTick(() => nameInput.value?.focus())
@@ -151,10 +240,25 @@ function submit(): void {
       }
     }
   }
-  emit('save', { ...form, name: form.name.trim() || providerLabel(form.provider) })
+  const out: AccountInput = { ...form, name: form.name.trim() || providerLabel(form.provider) }
+  const touched = !!imap.user.trim() || !!imapPassword.value
+  if (imapOn.value && touched) {
+    if (!imapFilled()) {
+      error.value = t('imap.errFields')
+      return
+    }
+    out.imap = { host: imap.host.trim(), port: Number(imap.port) || 993, secure: Number(imap.port) !== 143, user: imap.user.trim() }
+    if (imapPassword.value) out.imapPassword = imapPassword.value
+  } else if (imapRemoved.value) {
+    out.imap = null
+  }
+  emit('save', out)
 }
 
-onMounted(() => nameInput.value?.focus())
+onMounted(async () => {
+  nameInput.value?.focus()
+  if (props.account) hasSavedPassword.value = await window.mailowo.hasImapPassword(props.account.id)
+})
 </script>
 
 <style scoped>
@@ -237,6 +341,72 @@ onMounted(() => nameInput.value?.focus())
   display: flex;
   gap: var(--unit-s);
   margin-top: 4px;
+}
+.imap {
+  margin-top: var(--unit-m);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-s);
+  padding: 10px 14px;
+}
+.imap[open] {
+  padding-bottom: 14px;
+}
+.imap summary {
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.imap summary::-webkit-details-marker {
+  display: none;
+}
+.chev {
+  display: inline-block;
+  font-size: 18px;
+  line-height: 1;
+  transition: transform var(--t-hover);
+}
+.imap[open] .chev {
+  transform: rotate(90deg);
+}
+.imap .hint {
+  margin: 8px 0 12px;
+}
+.pill {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: var(--pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.imap-grid {
+  display: grid;
+  grid-template-columns: 1fr 90px;
+  gap: var(--unit-s);
+}
+.imap-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.btn.small {
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+.test {
+  font-size: 12.5px;
+  color: var(--danger);
+  font-weight: 600;
+}
+.test.good {
+  color: #5fb83a;
+}
+.field small a {
+  color: var(--accent);
 }
 .error {
   color: var(--danger);

@@ -1,7 +1,7 @@
 {
   "name": "mailowo",
   "productName": "Mailowo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Wszystkie skrzynki pocztowe w jednym oknie",
   "author": "nimo",
   "private": true,
@@ -14,9 +14,12 @@
     "release-notes": "node scripts/release-notes.mjs"
   },
   "dependencies": {
-    "electron-updater": "^6.8.0"
+    "electron-updater": "^6.8.0",
+    "imapflow": "^2.15.0",
+    "mailparser": "^3.15.5"
   },
   "devDependencies": {
+    "@types/mailparser": "^3.9.0",
     "@types/node": "^22.0.0",
     "@vitejs/plugin-vue": "^6.0.0",
     "electron": "^45.0.0",

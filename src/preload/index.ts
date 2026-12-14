@@ -30,6 +30,11 @@ const api: MailowoApi = {
   showAccountMenu: (id) => ipcRenderer.invoke('accounts:menu', id),
   updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
   testNotification: () => ipcRenderer.invoke('notify:test'),
+  getMcpInfo: () => ipcRenderer.invoke('mcp:info'),
+  installMcpDesktop: () => ipcRenderer.invoke('mcp:installDesktop'),
+  copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
+  testImap: (config, password, accountId) => ipcRenderer.invoke('imap:test', config, password, accountId),
+  hasImapPassword: (accountId) => ipcRenderer.invoke('imap:has', accountId),
   setOverlay: (open) => ipcRenderer.invoke('ui:overlay', open),
   setBadge: (total, overlayPng, trayPng) => ipcRenderer.invoke('ui:badge', total, overlayPng, trayPng),
 }

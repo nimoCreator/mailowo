@@ -1,17 +1,21 @@
-import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, nativeImage, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import { initUpdater } from './updater'
+import { McpServer } from './mcp'
+import { testImap } from './mail'
+import { getPassword, hasPassword } from './secrets'
 import { readState, writeState } from './state'
 import { installCrashGuards, log } from './log'
 import { AccountManager, chromeUserAgent } from './accounts'
 import { TrayController } from './tray'
-import type { AccountInput, AppInfo, Settings } from '../shared/types'
+import type { AccountInput, AppInfo, ImapConfig, Settings } from '../shared/types'
 
 installCrashGuards()
 
 let mainWindow: BrowserWindow | null = null
 let accounts: AccountManager
 let tray: TrayController | null = null
+let mcp: McpServer | null = null
 let quitting = false
 const startHidden = process.argv.includes('--hidden')
 
@@ -102,6 +106,7 @@ function applySettings(s: Settings): void {
   if (app.isPackaged) {
     app.setLoginItemSettings({ openAtLogin: s.autostart, args: ['--hidden'] })
   }
+  void mcp?.setEnabled(s.mcpEnabled)
 }
 
 function updateSettings(patch: Partial<Settings>): void {
@@ -143,6 +148,13 @@ function registerIpc(): void {
   )
   ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => updateSettings(patch))
   ipcMain.handle('notify:test', () => accounts.testNotification())
+  ipcMain.handle('mcp:info', () => mcp!.info())
+  ipcMain.handle('mcp:installDesktop', () => mcp!.installDesktop())
+  ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text)))
+  ipcMain.handle('imap:has', (_e, id: string) => hasPassword(String(id)))
+  ipcMain.handle('imap:test', (_e, cfg: ImapConfig, password: string, id: string | null) =>
+    testImap(cfg, password || (id ? (getPassword(id) ?? '') : '')),
+  )
   ipcMain.handle('ui:overlay', (_e, open: boolean) => accounts.setOverlay(Boolean(open)))
   ipcMain.handle('ui:badge', (_e, total: number, overlayPng: string | null, trayPng: string) => {
     if (process.platform === 'win32' && mainWindow) {
@@ -176,6 +188,7 @@ if (!app.requestSingleInstanceLock()) {
     log.info(`Mailowo ${app.getVersion()} start${startHidden ? ' (w tle)' : ''}`)
 
     accounts = new AccountManager(() => mainWindow)
+    mcp = new McpServer(accounts)
     accounts.setChangeListener(pushState)
     accounts.setSettingsListener(updateSettings)
     applySettings(accounts.settings)
@@ -205,6 +218,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true
     accounts?.persist(true)
+    mcp?.stop()
   })
   app.on('window-all-closed', () => {
     if (quitting || !accounts?.settings.closeToTray) app.quit()
