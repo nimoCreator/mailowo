@@ -45,15 +45,18 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           v=$(node -p "require('./package.json').version")
+          files=("dist/Mailowo-Setup-$v.exe" "dist/Mailowo-Setup-$v.exe.blockmap" "dist/latest.yml")
           if gh release view "v$v" --repo nimoCreator/mailowo-releases >/dev/null 2>&1; then
-            echo "::error::Wersja v$v jest już wydana. Podbij version w package.json i dopisz ją do CHANGELOG.md."; exit 1
+            # Wydanie już jest (np. po przerwanej próbie): uzupełnij/nadpisz pliki i opis.
+            echo "Wydanie v$v istnieje: aktualizuję pliki i opis."
+            gh release upload "v$v" --repo nimoCreator/mailowo-releases --clobber "${files[@]}"
+            gh release edit "v$v" --repo nimoCreator/mailowo-releases --draft=false --title "Mailowo $v" --notes-file release-notes.md
+          else
+            gh release create "v$v" \
+              --repo nimoCreator/mailowo-releases \
+              --target main \
+              --title "Mailowo $v" \
+              --notes-file release-notes.md \
+              "${files[@]}"
           fi
-          ls -la dist
-          gh release create "v$v" \
-            --repo nimoCreator/mailowo-releases \
-            --target main \
-            --title "Mailowo $v" \
-            --notes-file release-notes.md \
-            "dist/Mailowo-Setup-$v.exe" \
-            "dist/Mailowo-Setup-$v.exe.blockmap" \
-            dist/latest.yml
+          gh release view "v$v" --repo nimoCreator/mailowo-releases
