@@ -16,15 +16,25 @@
           </ul>
         </article>
       </div>
+      <footer>
+        <button class="ok" @click="$emit('close')">OK</button>
+      </footer>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
 import { formatDate, type ChangelogEntry } from '@/changelog'
 
 defineProps<{ entries: ChangelogEntry[] }>()
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [] }>()
+
+const onKey = (e: KeyboardEvent): void => {
+  if (e.key === 'Escape') emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onKey))
+onUnmounted(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <style scoped>
@@ -77,6 +87,20 @@ h2 {
   color: var(--text-muted);
   font-weight: 400;
   font-size: 13px;
+}
+footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--unit-m) var(--unit-l);
+  border-top: 1px solid var(--panel-border);
+}
+.ok {
+  padding: 6px 20px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-text);
+  cursor: pointer;
 }
 ul {
   margin: 0;

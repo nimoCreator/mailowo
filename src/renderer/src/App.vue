@@ -15,7 +15,7 @@
         <div class="update">
           <span>{{ updateText }}</span>
           <button v-if="update.state === 'ready'" class="primary" @click="install">Uruchom ponownie</button>
-          <button v-else :disabled="busy" @click="check">Sprawdź aktualizacje</button>
+          <button v-else-if="update.state !== 'dev'" :disabled="busy" @click="check">Sprawdź aktualizacje</button>
         </div>
 
         <button class="link" @click="showWhatsNew = true">Co nowego?</button>
@@ -53,7 +53,7 @@ const updateText = computed(() => {
     case 'ready':
       return `Wersja ${s.version} jest gotowa do instalacji.`
     case 'error':
-      return 'Nie udało się sprawdzić aktualizacji.'
+      return s.message
     default:
       return ''
   }
@@ -75,8 +75,9 @@ async function closeWhatsNew(): Promise<void> {
 onMounted(async () => {
   unsubscribe = window.mailowo.onUpdateStatus((s) => (update.value = s))
   info.value = await window.mailowo.getInfo()
-  // Po aktualizacji (albo przy pierwszym uruchomieniu) pokaż „Co nowego”.
-  if (info.value.lastSeenVersion !== info.value.version) showWhatsNew.value = true
+  // „Co nowego” tylko po aktualizacji. Przy pierwszym uruchomieniu po prostu zapamiętaj wersję.
+  if (info.value.lastSeenVersion === null) await window.mailowo.markVersionSeen(info.value.version)
+  else if (info.value.lastSeenVersion !== info.value.version) showWhatsNew.value = true
 })
 
 onUnmounted(() => unsubscribe?.())

@@ -2,7 +2,10 @@ import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import { initUpdater } from './updater'
 import { readState, writeState } from './state'
+import { installCrashGuards, log } from './log'
 import type { AppInfo } from '../shared/types'
+
+installCrashGuards()
 
 let mainWindow: BrowserWindow | null = null
 
@@ -56,6 +59,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     app.setAppUserModelId('pl.nimo.mailowo')
     nativeTheme.themeSource = 'dark'
+    log.info(`Mailowo ${app.getVersion()} start`)
 
     ipcMain.handle('app:info', (): AppInfo => ({
       version: app.getVersion(),
