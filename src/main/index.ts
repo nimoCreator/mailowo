@@ -89,6 +89,9 @@ function createWindow(): void {
     mainWindow = null
   })
 
+  mainWindow.webContents.on('before-input-event', (e, input) => {
+    if (accounts.handleShortcut(input)) e.preventDefault()
+  })
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://') || url.startsWith('http://')) void shell.openExternal(url)
     return { action: 'deny' }

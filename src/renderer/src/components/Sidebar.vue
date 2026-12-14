@@ -6,7 +6,7 @@
         :key="a.id"
         class="tab"
         :class="{ active: a.id === activeId, asleep: status[a.id] === 'asleep', over: overIndex === i }"
-        :title="tooltip(a)"
+        :title="tooltip(a, i)"
         draggable="true"
         @click="$emit('select', a.id)"
         @contextmenu.prevent="$emit('menu', a.id)"
@@ -73,9 +73,9 @@ function badge(n: number): string {
   return n > 99 ? '99+' : String(n)
 }
 
-function tooltip(a: Account): string {
+function tooltip(a: Account, i: number): string {
   const n = props.unread[a.id]
-  const parts = [a.name]
+  const parts = [i < 9 ? `${a.name} (Ctrl+${i + 1})` : a.name]
   if (n != null) parts.push(n ? t('sidebar.unread', { n }) : t('sidebar.noUnread'))
   if (props.status[a.id] === 'asleep') parts.push(t('sidebar.asleep'))
   return parts.join(' · ')

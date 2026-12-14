@@ -223,6 +223,33 @@ export class AccountManager {
     this.changed()
   }
 
+  /** Skróty: Ctrl+1…9 konto, Ctrl+Tab / Ctrl+Shift+Tab następne/poprzednie, Ctrl+R przeładuj, Ctrl+0 ostatnie. */
+  handleShortcut(input: Electron.Input): boolean {
+    if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return false
+    const list = this.data.accounts
+    if (!list.length) return false
+    const cur = list.findIndex((a) => a.id === this.data.activeId)
+    if (/^[1-9]$/.test(input.key) && !input.shift) {
+      const target = list[Number(input.key) - 1]
+      if (target) this.select(target.id)
+      return true
+    }
+    if (input.key === '0' && !input.shift) {
+      this.select(list[list.length - 1].id)
+      return true
+    }
+    if (input.key === 'Tab') {
+      const next = (cur + (input.shift ? -1 : 1) + list.length) % list.length
+      this.select(list[next].id)
+      return true
+    }
+    if ((input.key === 'r' || input.key === 'R') && !input.shift && this.data.activeId) {
+      this.reload(this.data.activeId)
+      return true
+    }
+    return false
+  }
+
   /** Przyjmuje konta z synchronizacji (inne urządzenie). Logowania zostają lokalne. */
   applySynced(remote: Account[]): void {
     const keep = new Set(remote.map((a) => a.id))
@@ -322,6 +349,9 @@ export class AccountManager {
     const wc = view.webContents
     followGoogleLogin(wc, () => this.compat(a.id))
     wc.setWindowOpenHandler(({ url }) => this.handleOpen(a, url, wc))
+    wc.on('before-input-event', (e, input) => {
+      if (this.handleShortcut(input)) e.preventDefault()
+    })
     // Nawigacja w samej zakładce (przekierowania logowania, SSO uczelni/firmy) zawsze zostaje w Mailowo.
     // Na zewnątrz otwierają się tylko linki otwierane w nowym oknie (np. linki z treści maili).
     wc.on('will-navigate', (e, url) => {

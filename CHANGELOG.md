@@ -2,6 +2,11 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.4.1] - 2026-12-15
+
+- Skróty klawiszowe: Ctrl+1…9 przełącza na konto o tym numerze, Ctrl+0 na ostatnie, Ctrl+Tab i Ctrl+Shift+Tab na następne i poprzednie, Ctrl+R przeładowuje bieżącą zakładkę.
+- Podpowiedź na zakładce pokazuje jej skrót.
+
 ## [0.4.0] - 2026-12-15
 
 - Synchronizacja kont i ustawień między komputerami przez prywatny Gist na Twoim GitHubie (Ustawienia > Synchronizacja). Wystarczy token z uprawnieniem „gist”.
