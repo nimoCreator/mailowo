@@ -42,7 +42,12 @@ export function initUpdater(getWindow: () => BrowserWindow | null): void {
       if (last.state === 'checking') send({ state: 'error', message: 'Serwer aktualizacji nie odpowiada.' })
     }, CHECK_TIMEOUT_MS)
     try {
-      await autoUpdater.checkForUpdates()
+      const result = await autoUpdater.checkForUpdates()
+      // Gdy aktualizator jest nieaktywny, nie wysyła żadnych zdarzeń: nie zostawiaj stanu „sprawdzam”.
+      if ((last as UpdateStatus).state === 'checking') {
+        if (!result) send({ state: 'error', message: 'Aktualizacje nie są dostępne w tej instalacji.' })
+        else if (!result.isUpdateAvailable) send({ state: 'latest' })
+      }
     } catch (err) {
       log.warn('checkForUpdates failed', err)
       send({ state: 'error', message: friendlyError(err) })

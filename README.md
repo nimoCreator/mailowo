@@ -1,6 +1,6 @@
 # Mailowo
 
-Wszystkie skrzynki pocztowe (Gmail, Outlook, medyc.pl) w jednym oknie na Windows, z licznikami nowych maili.
+Wszystkie skrzynki pocztowe (Gmail, Outlook i dowolna poczta przez WWW) w jednym oknie na Windows, z licznikami nowych maili.
 
 Stack: Electron + TypeScript + Vue 3 (electron-vite), instalator NSIS przez electron-builder, auto-aktualizacje przez electron-updater.
 

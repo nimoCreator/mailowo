@@ -9,7 +9,7 @@
       <section class="panel">
         <h1>Mailowo <span class="version">v{{ info?.version }}</span></h1>
         <p class="muted">
-          Wszystkie skrzynki w jednym oknie. Dodawanie kont Gmail, Outlook i medyc.pl pojawi się w kolejnej wersji.
+          Wszystkie skrzynki pocztowe w jednym oknie. Dodawanie kont pojawi się w kolejnej wersji.
         </p>
 
         <div class="update">
@@ -18,7 +18,10 @@
           <button v-else-if="update.state !== 'dev'" :disabled="busy" @click="check">Sprawdź aktualizacje</button>
         </div>
 
-        <button class="link" @click="showWhatsNew = true">Co nowego?</button>
+        <div class="links">
+          <button class="link" @click="showWhatsNew = true">Co nowego?</button>
+          <button class="link muted-link" @click="openLogs">Pokaż dziennik błędów</button>
+        </div>
       </section>
     </main>
 
@@ -61,6 +64,10 @@ const updateText = computed(() => {
 
 async function check(): Promise<void> {
   await window.mailowo.checkForUpdates()
+}
+
+async function openLogs(): Promise<void> {
+  await window.mailowo.openLogs()
 }
 
 async function install(): Promise<void> {
@@ -170,6 +177,13 @@ h1 {
 .update button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.links {
+  display: flex;
+  gap: var(--unit-l);
+}
+.muted-link {
+  color: var(--text-muted) !important;
 }
 .link {
   background: none;

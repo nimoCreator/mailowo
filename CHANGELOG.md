@@ -2,6 +2,12 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.0.3] - 2026-12-14
+
+- Sprawdzanie aktualizacji nie zostaje już w stanie „Sprawdzam…”: od razu pokazuje wynik albo komunikat.
+- Przycisk „Pokaż dziennik błędów” otwiera folder z logami.
+- Ogólniejsze teksty w aplikacji.
+
 ## [0.0.2] - 2026-12-14
 
 - Błąd sprawdzania aktualizacji nie blokuje już aplikacji: po 30 sekundach bez odpowiedzi pokazuje się czytelny komunikat.

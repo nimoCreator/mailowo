@@ -16,6 +16,7 @@ export interface AppInfo {
 export interface MailowoApi {
   getInfo(): Promise<AppInfo>
   markVersionSeen(version: string): Promise<void>
+  openLogs(): Promise<void>
   checkForUpdates(): Promise<void>
   installUpdate(): Promise<void>
   onUpdateStatus(cb: (status: UpdateStatus) => void): () => void

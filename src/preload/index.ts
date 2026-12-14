@@ -4,6 +4,7 @@ import type { MailowoApi, UpdateStatus } from '../shared/types'
 const api: MailowoApi = {
   getInfo: () => ipcRenderer.invoke('app:info'),
   markVersionSeen: (version) => ipcRenderer.invoke('app:markVersionSeen', version),
+  openLogs: () => ipcRenderer.invoke('app:openLogs'),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateStatus: (cb) => {

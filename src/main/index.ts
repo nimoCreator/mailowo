@@ -66,6 +66,7 @@ if (!app.requestSingleInstanceLock()) {
       lastSeenVersion: readState().lastSeenVersion,
       isPackaged: app.isPackaged,
     }))
+    ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
     ipcMain.handle('app:markVersionSeen', (_e, version: string) => {
       writeState({ lastSeenVersion: String(version) })
     })
