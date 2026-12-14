@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, ipcMain, nativeImage, nativeTheme, shell
 import { join } from 'node:path'
 import { initUpdater } from './updater'
 import { McpServer } from './mcp'
+import { GistSync } from './sync'
 import { testImap } from './mail'
 import { getPassword, hasPassword } from './secrets'
 import { readState, writeState } from './state'
@@ -16,6 +17,7 @@ let mainWindow: BrowserWindow | null = null
 let accounts: AccountManager
 let tray: TrayController | null = null
 let mcp: McpServer | null = null
+let sync: GistSync | null = null
 let quitting = false
 const startHidden = process.argv.includes('--hidden')
 
@@ -109,8 +111,11 @@ function applySettings(s: Settings): void {
   void mcp?.setEnabled(s.mcpEnabled)
 }
 
+const SYNCED_KEYS: Array<keyof Settings> = ['theme', 'language', 'notifications', 'sleepAfterMin', 'checkEveryMin']
+
 function updateSettings(patch: Partial<Settings>): void {
-  const s = { ...accounts.data.settings, ...patch }
+  const before = accounts.data.settings
+  const s = { ...before, ...patch }
   s.sleepAfterMin = Math.max(0, Math.min(240, Number(s.sleepAfterMin) || 0))
   s.checkEveryMin = Math.max(1, Math.min(60, Number(s.checkEveryMin) || 5))
   if (s.language !== 'pl' && s.language !== 'en') s.language = 'en'
@@ -120,6 +125,7 @@ function updateSettings(patch: Partial<Settings>): void {
   accounts.persist()
   restartChecks()
   pushState()
+  if (SYNCED_KEYS.some((k) => before[k] !== s[k])) sync?.markChanged()
 }
 
 let checkTimer: NodeJS.Timeout | null = null
@@ -151,6 +157,10 @@ function registerIpc(): void {
   ipcMain.handle('mcp:info', () => mcp!.info())
   ipcMain.handle('mcp:installDesktop', () => mcp!.installDesktop())
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text)))
+  ipcMain.handle('sync:status', () => sync!.status())
+  ipcMain.handle('sync:connect', (_e, token: string) => sync!.connect(String(token ?? '')))
+  ipcMain.handle('sync:disconnect', () => sync!.disconnect())
+  ipcMain.handle('sync:now', () => sync!.syncNow())
   ipcMain.handle('imap:has', (_e, id: string) => hasPassword(String(id)))
   ipcMain.handle('imap:test', (_e, cfg: ImapConfig, password: string, id: string | null) =>
     testImap(cfg, password || (id ? (getPassword(id) ?? '') : '')),
@@ -189,6 +199,8 @@ if (!app.requestSingleInstanceLock()) {
 
     accounts = new AccountManager(() => mainWindow)
     mcp = new McpServer(accounts)
+    sync = new GistSync(accounts, updateSettings, () => mainWindow?.webContents.send('sync:status', sync!.status()))
+    accounts.onDataChanged = () => sync?.markChanged()
     accounts.setChangeListener(pushState)
     accounts.setSettingsListener(updateSettings)
     applySettings(accounts.settings)
@@ -196,6 +208,7 @@ if (!app.requestSingleInstanceLock()) {
 
     registerIpc()
     createWindow()
+    sync.start()
     tray = new TrayController(accounts, {
       show: showWindow,
       toggle: () => (mainWindow?.isVisible() && mainWindow.isFocused() ? mainWindow.hide() : showWindow()),

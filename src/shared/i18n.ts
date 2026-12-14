@@ -130,6 +130,18 @@ const pl = {
   'imap.fail': 'Nie działa: {error}',
   'imap.remove': 'Usuń dostęp',
   'imap.errFields': 'Uzupełnij serwer IMAP, login i hasło.',
+  'sync.title': 'Synchronizacja',
+  'sync.about': 'Konta i ustawienia na wszystkich Twoich komputerach, przez prywatny Gist na Twoim GitHubie. Hasła i logowania nie są synchronizowane: na nowym komputerze zalogujesz się raz w każdej zakładce.',
+  'sync.tokenLabel': 'Token GitHub (uprawnienie „gist”)',
+  'sync.createToken': 'Utwórz token',
+  'sync.connect': 'Połącz z GitHub',
+  'sync.connecting': 'Łączę…',
+  'sync.connectedAs': 'Połączono jako @{user}',
+  'sync.last': 'Ostatnia synchronizacja: {time}',
+  'sync.never': 'Jeszcze nie synchronizowano',
+  'sync.now': 'Synchronizuj teraz',
+  'sync.disconnect': 'Rozłącz',
+  'sync.syncing': 'Synchronizuję…',
 } as const
 
 export type MessageKey = keyof typeof pl
@@ -263,6 +275,18 @@ const en: Record<MessageKey, string> = {
   'imap.fail': 'Failed: {error}',
   'imap.remove': 'Remove access',
   'imap.errFields': 'Fill in the IMAP server, login and password.',
+  'sync.title': 'Sync',
+  'sync.about': 'Your accounts and settings on all your computers, through a private Gist on your GitHub. Passwords and sign-ins are not synced: on a new computer you sign in once in each tab.',
+  'sync.tokenLabel': 'GitHub token (“gist” scope)',
+  'sync.createToken': 'Create a token',
+  'sync.connect': 'Connect GitHub',
+  'sync.connecting': 'Connecting…',
+  'sync.connectedAs': 'Connected as @{user}',
+  'sync.last': 'Last sync: {time}',
+  'sync.never': 'Not synced yet',
+  'sync.now': 'Sync now',
+  'sync.disconnect': 'Disconnect',
+  'sync.syncing': 'Syncing…',
 }
 
 const dictionaries: Record<Language, Record<MessageKey, string>> = { pl, en }

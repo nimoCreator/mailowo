@@ -60,6 +60,32 @@
     </div>
     <p class="muted">{{ t('settings.memoryHint') }}</p>
 
+    <h3>{{ t('sync.title') }}</h3>
+    <div class="box" :class="{ on: syncSt?.connected }">
+      <p class="muted flush">{{ t('sync.about') }}</p>
+      <template v-if="syncSt?.connected">
+        <div class="status"><span class="dot" :class="{ live: !syncSt.error }"></span>{{ t('sync.connectedAs', { user: syncSt.user ?? '' }) }}</div>
+        <p class="muted flush">{{ syncSt.busy ? t('sync.syncing') : syncSt.lastSyncedAt ? t('sync.last', { time: fmtTime(syncSt.lastSyncedAt) }) : t('sync.never') }}</p>
+        <div class="mcp-actions flush">
+          <button class="btn small" :disabled="syncSt.busy" @click="syncNow">🔄 {{ t('sync.now') }}</button>
+          <button class="btn small danger" @click="syncDisconnect">{{ t('sync.disconnect') }}</button>
+        </div>
+      </template>
+      <template v-else>
+        <label class="field token">
+          <span>
+            {{ t('sync.tokenLabel') }} ·
+            <a href="https://github.com/settings/tokens/new?scopes=gist&description=Mailowo" target="_blank">{{ t('sync.createToken') }} ↗</a>
+          </span>
+          <input v-model="syncToken" type="password" autocomplete="off" placeholder="ghp_…" />
+        </label>
+        <button class="btn primary small" :disabled="!syncToken.trim() || connecting" @click="syncConnect">
+          {{ connecting ? t('sync.connecting') : t('sync.connect') }}
+        </button>
+      </template>
+      <p v-if="syncSt?.error" class="err">{{ syncSt.error }}</p>
+    </div>
+
     <h3>{{ t('mcp.title') }}</h3>
     <div class="mcp" :class="{ on: settings.mcpEnabled }">
       <label class="check">
@@ -103,7 +129,7 @@ import Modal from './Modal.vue'
 import LanguageSwitch from './LanguageSwitch.vue'
 import { t } from '@/i18n'
 import type { MessageKey } from '@root/src/shared/i18n'
-import type { AppInfo, McpInfo, Settings, Theme, UpdateStatus } from '@root/src/shared/types'
+import type { AppInfo, McpInfo, Settings, SyncStatus, Theme, UpdateStatus } from '@root/src/shared/types'
 
 const props = defineProps<{ settings: Settings }>()
 defineEmits<{ close: []; whatsNew: [] }>()
@@ -174,12 +200,38 @@ async function copy(text: string): Promise<void> {
 }
 watch(() => props.settings.mcpEnabled, () => void refreshMcp())
 
+const syncSt = ref<SyncStatus | null>(null)
+const syncToken = ref('')
+const connecting = ref(false)
+let offSync: (() => void) | null = null
+const fmtTime = (ms: number): string => new Date(ms).toLocaleString(props.settings.language === 'pl' ? 'pl-PL' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' })
+async function syncConnect(): Promise<void> {
+  connecting.value = true
+  try {
+    syncSt.value = await window.mailowo.syncConnect(syncToken.value)
+    if (syncSt.value.connected) syncToken.value = ''
+  } finally {
+    connecting.value = false
+  }
+}
+async function syncDisconnect(): Promise<void> {
+  syncSt.value = await window.mailowo.syncDisconnect()
+}
+async function syncNow(): Promise<void> {
+  syncSt.value = await window.mailowo.syncNow()
+}
+
 onMounted(async () => {
   off = window.mailowo.onUpdateStatus((s) => (update.value = s))
   info.value = await window.mailowo.getInfo()
   await refreshMcp()
+  syncSt.value = await window.mailowo.getSyncStatus()
+  offSync = window.mailowo.onSyncStatus((st) => (syncSt.value = st))
 })
-onUnmounted(() => off?.())
+onUnmounted(() => {
+  off?.()
+  offSync?.()
+})
 </script>
 
 <style scoped>
@@ -232,6 +284,7 @@ p.muted {
   border: 1px solid var(--panel-border);
   border-radius: var(--radius);
 }
+.box,
 .mcp {
   padding: var(--unit-m);
   border: 1px solid var(--panel-border);
@@ -240,6 +293,7 @@ p.muted {
     border-color var(--t-rest),
     background-color var(--t-rest);
 }
+.box.on,
 .mcp.on {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -273,6 +327,27 @@ p.muted {
     box-shadow: 0 0 0 0 rgb(142 209 79 / 0);
   }
 }
+.flush {
+  margin-left: 0 !important;
+}
+.box p.muted {
+  margin: 0 0 10px;
+}
+.box .status {
+  margin-left: 0;
+  margin-bottom: 4px;
+}
+.token a,
+.box a {
+  color: var(--accent);
+}
+.err {
+  margin: 10px 0 0;
+  color: var(--danger);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.box .btn:not(.primary),
 .mcp-actions .btn:not(.primary) {
   background: var(--panel);
 }

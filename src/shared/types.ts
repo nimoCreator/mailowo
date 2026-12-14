@@ -58,6 +58,14 @@ export interface McpInfo {
   desktopInstalled: boolean
 }
 
+export interface SyncStatus {
+  connected: boolean
+  user: string | null
+  lastSyncedAt: number | null
+  busy: boolean
+  error: string | null
+}
+
 export type ImapTestResult = { ok: true; mailboxes: number; unseen: number } | { ok: false; error: string }
 
 export type Theme = 'dark' | 'light' | 'system'
@@ -112,6 +120,11 @@ export interface MailowoApi {
   copyText(text: string): Promise<void>
   testImap(config: ImapConfig, password: string, accountId: string | null): Promise<ImapTestResult>
   hasImapPassword(accountId: string): Promise<boolean>
+  getSyncStatus(): Promise<SyncStatus>
+  onSyncStatus(cb: (s: SyncStatus) => void): () => void
+  syncConnect(token: string): Promise<SyncStatus>
+  syncDisconnect(): Promise<SyncStatus>
+  syncNow(): Promise<SyncStatus>
   /** Renderer otwiera okno dialogowe: widoki kont trzeba schować, bo przykryłyby dialog. */
   setOverlay(open: boolean): Promise<void>
   setBadge(total: number, overlayPng: string | null, trayPng: string): Promise<void>

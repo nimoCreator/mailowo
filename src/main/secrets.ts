@@ -28,14 +28,22 @@ export function canEncrypt(): boolean {
   return safeStorage.isEncryptionAvailable()
 }
 
+/** Gdy system nie daje szyfrowania (np. Linux bez pęku kluczy): tylko w pamięci, do końca sesji. */
+const memory = new Map<string, string>()
+
 export function setPassword(accountId: string, password: string): void {
-  if (!canEncrypt()) throw new Error('encryption unavailable')
+  if (!canEncrypt()) {
+    log.warn('safeStorage unavailable: secret kept in memory only')
+    memory.set(accountId, password)
+    return
+  }
   const all = readAll()
   all[accountId] = safeStorage.encryptString(password).toString('base64')
   writeAll(all)
 }
 
 export function getPassword(accountId: string): string | null {
+  if (memory.has(accountId)) return memory.get(accountId)!
   const v = readAll()[accountId]
   if (!v) return null
   try {
@@ -47,10 +55,11 @@ export function getPassword(accountId: string): string | null {
 }
 
 export function hasPassword(accountId: string): boolean {
-  return !!readAll()[accountId]
+  return memory.has(accountId) || !!readAll()[accountId]
 }
 
 export function deletePassword(accountId: string): void {
+  memory.delete(accountId)
   const all = readAll()
   if (!(accountId in all)) return
   delete all[accountId]

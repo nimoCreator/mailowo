@@ -2,6 +2,12 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.4.0] - 2026-12-15
+
+- Synchronizacja kont i ustawień między komputerami przez prywatny Gist na Twoim GitHubie (Ustawienia > Synchronizacja). Wystarczy token z uprawnieniem „gist”.
+- Przy pierwszym połączeniu listy kont z obu komputerów się łączą, potem wygrywa nowsza zmiana. Usunięcie konta na jednym komputerze usuwa je też na drugim.
+- Synchronizowane są konta (nazwa, adres, kolor, ikonka) oraz motyw, język, powiadomienia i usypianie. Hasła, tokeny i logowania zostają na każdym komputerze osobno.
+
 ## [0.3.0] - 2026-12-15
 
 - Połączenie z Claude przez MCP: w ustawieniach włączasz „Pozwól Claude czytać moją pocztę”, a przycisk „Dodaj do Claude Desktop” sam dopisuje Mailowo do Claude Desktop. Jest też polecenie do skopiowania dla Claude Code.

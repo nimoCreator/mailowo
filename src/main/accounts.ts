@@ -99,6 +99,8 @@ export class AccountManager {
   private overlay = false
   private peeking = false
   private onChange: () => void = () => undefined
+  /** Zmiana danych do synchronizacji (konta, kolejność). */
+  onDataChanged: () => void = () => undefined
 
   constructor(private getWindow: () => BrowserWindow | null) {
     this.data = load()
@@ -150,6 +152,7 @@ export class AccountManager {
 
   private changed(): void {
     this.persist()
+    this.onDataChanged()
     this.onChange()
   }
 
@@ -218,6 +221,33 @@ export class AccountManager {
     for (const a of this.data.accounts) if (!next.includes(a)) next.push(a)
     this.data.accounts = next
     this.changed()
+  }
+
+  /** Przyjmuje konta z synchronizacji (inne urządzenie). Logowania zostają lokalne. */
+  applySynced(remote: Account[]): void {
+    const keep = new Set(remote.map((a) => a.id))
+    for (const a of [...this.data.accounts]) {
+      if (!keep.has(a.id)) void this.remove(a.id)
+    }
+    const byId = new Map(this.data.accounts.map((a) => [a.id, a]))
+    const next: Account[] = []
+    for (const r of remote) {
+      const local = byId.get(r.id)
+      if (local) {
+        Object.assign(local, { ...r, avatar: local.avatar ?? r.avatar ?? null })
+        next.push(local)
+      } else {
+        const fresh: Account = { ...r, avatar: r.avatar ?? null }
+        this.status.set(fresh.id, 'asleep')
+        this.unread.set(fresh.id, null)
+        next.push(fresh)
+      }
+    }
+    this.data.accounts = next
+    if (!this.data.activeId || !keep.has(this.data.activeId)) this.data.activeId = next[0]?.id ?? null
+    if (this.data.activeId) this.select(this.data.activeId)
+    this.persist()
+    this.onChange()
   }
 
   find(id: string): Account | undefined {

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { MailowoApi, UiState, UpdateStatus } from '../shared/types'
+import type { MailowoApi, SyncStatus, UiState, UpdateStatus } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (v: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, v: T): void => cb(v)
@@ -35,6 +35,11 @@ const api: MailowoApi = {
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   testImap: (config, password, accountId) => ipcRenderer.invoke('imap:test', config, password, accountId),
   hasImapPassword: (accountId) => ipcRenderer.invoke('imap:has', accountId),
+  getSyncStatus: () => ipcRenderer.invoke('sync:status'),
+  onSyncStatus: (cb) => subscribe<SyncStatus>('sync:status', cb),
+  syncConnect: (token) => ipcRenderer.invoke('sync:connect', token),
+  syncDisconnect: () => ipcRenderer.invoke('sync:disconnect'),
+  syncNow: () => ipcRenderer.invoke('sync:now'),
   setOverlay: (open) => ipcRenderer.invoke('ui:overlay', open),
   setBadge: (total, overlayPng, trayPng) => ipcRenderer.invoke('ui:badge', total, overlayPng, trayPng),
 }
