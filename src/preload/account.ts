@@ -1,19 +1,74 @@
 // Preload stron poczty: odczytuje liczbę nieprzeczytanych i awatar, nic więcej.
 import { contextBridge, ipcRenderer } from 'electron'
 
-// Na stronie logowania Google strona ma wyglądać jak Firefox: bez navigator.userAgentData
-// (Firefox go nie ma) i bez śladów automatyzacji.
+const compat = process.argv.includes('--mailowo-compat=1')
+
+// Strony logowania Google: spójny wygląd przeglądarki i bez natrętnego okna passkey.
 if (location.hostname === 'accounts.google.com') {
   try {
     contextBridge.executeInMainWorld({
-      func: () => {
+      func: (firefox: boolean) => {
         try {
-          Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true })
           Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true })
+          if (firefox) {
+            // Firefox nie ma navigator.userAgentData.
+            Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true })
+          } else {
+            // Chrome: dopisz markę „Google Chrome”, tak jak w nagłówkach.
+            const P = (globalThis as unknown as { NavigatorUAData?: { prototype: object } }).NavigatorUAData?.prototype
+            if (P) {
+              const desc = Object.getOwnPropertyDescriptor(P, 'brands')
+              const addBrand = (list: Array<{ brand: string; version: string }>, version: string) =>
+                list.some((b) => b.brand === 'Google Chrome') ? list : [...list, { brand: 'Google Chrome', version }]
+              if (desc?.get) {
+                const get = desc.get
+                Object.defineProperty(P, 'brands', {
+                  configurable: true,
+                  get(this: unknown) {
+                    const list = get.call(this) as Array<{ brand: string; version: string }>
+                    const v = list.find((b) => b.brand === 'Chromium')?.version ?? list[0]?.version ?? ''
+                    return addBrand(list, v)
+                  },
+                })
+              }
+              const orig = (P as { getHighEntropyValues?: (h: string[]) => Promise<Record<string, unknown>> }).getHighEntropyValues
+              if (orig) {
+                Object.defineProperty(P, 'getHighEntropyValues', {
+                  configurable: true,
+                  value: async function (this: unknown, hints: string[]) {
+                    const r = await orig.call(this, hints)
+                    if (Array.isArray(r.brands)) {
+                      const v = (r.brands as Array<{ brand: string; version: string }>).find((b) => b.brand === 'Chromium')?.version ?? ''
+                      r.brands = addBrand(r.brands as Array<{ brand: string; version: string }>, v)
+                    }
+                    if (Array.isArray(r.fullVersionList)) {
+                      const v = (r.fullVersionList as Array<{ brand: string; version: string }>).find((b) => b.brand === 'Chromium')?.version ?? ''
+                      r.fullVersionList = addBrand(r.fullVersionList as Array<{ brand: string; version: string }>, v)
+                    }
+                    return r
+                  },
+                })
+              }
+            }
+          }
+          // Bez automatycznego okna „Wybierz passkey” Windowsa: logowanie hasłem pokazuje się od razu.
+          // Passkey dalej można wybrać ręcznie („Spróbuj innego sposobu”).
+          const PKC = (globalThis as unknown as { PublicKeyCredential?: { isConditionalMediationAvailable?: () => Promise<boolean> } })
+            .PublicKeyCredential
+          if (PKC) PKC.isConditionalMediationAvailable = () => Promise.resolve(false)
+          const creds = navigator.credentials
+          if (creds?.get) {
+            const origGet = creds.get.bind(creds)
+            creds.get = (opts?: CredentialRequestOptions) =>
+              (opts as { mediation?: string } | undefined)?.mediation === 'conditional'
+                ? new Promise<Credential | null>(() => undefined)
+                : origGet(opts)
+          }
         } catch {
           /* ignore */
         }
       },
+      args: [compat],
     })
   } catch {
     /* starsze Electrony */

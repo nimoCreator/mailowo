@@ -19,8 +19,9 @@ export function chromeUserAgent(): string {
 
 /**
  * Google blokuje logowanie w osadzonych przeglądarkach („This browser or app may not be secure”).
- * Na stronach logowania Google przedstawiamy się jako Firefox (bez nagłówków Client Hints,
- * których Firefox nie wysyła), tak jak robią to inne aplikacje tego typu.
+ * Domyślnie Mailowo na stronach logowania Google wygląda jak zwykły Chrome: czysty User-Agent
+ * i Client Hints z marką „Google Chrome” (spójne w nagłówkach i w JS).
+ * Tryb zgodności (per konto) przedstawia się jako Firefox, bez Client Hints.
  */
 export const FIREFOX_UA =
   process.platform === 'darwin'
@@ -28,6 +29,8 @@ export const FIREFOX_UA =
     : process.platform === 'linux'
       ? 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0'
       : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0'
+
+const CHROME_MAJOR = process.versions.chrome.split('.')[0]
 
 export function isGoogleLogin(url: string): boolean {
   try {
@@ -37,33 +40,43 @@ export function isGoogleLogin(url: string): boolean {
   }
 }
 
+/** Dopisuje „Google Chrome” do listy marek w nagłówku sec-ch-ua(-full-version-list). */
+function withChromeBrand(value: string, version: string): string {
+  if (/"Google Chrome"/.test(value)) return value
+  return `${value}, "Google Chrome";v="${version}"`
+}
+
 const preparedSessions = new WeakSet<Session>()
 
-function prepareSession(ses: Session): void {
+function prepareSession(ses: Session, compat: () => boolean): void {
   if (preparedSessions.has(ses)) return
   preparedSessions.add(ses)
   ses.setUserAgent(chromeUserAgent())
   ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (details, callback) => {
     const headers = { ...details.requestHeaders }
+    const firefox = compat()
     for (const key of Object.keys(headers)) {
       const k = key.toLowerCase()
-      if (k === 'user-agent') headers[key] = FIREFOX_UA
-      else if (k.startsWith('sec-ch-ua')) delete headers[key]
+      if (k === 'user-agent') headers[key] = firefox ? FIREFOX_UA : chromeUserAgent()
+      else if (firefox && k.startsWith('sec-ch-ua')) delete headers[key]
+      else if (!firefox && k === 'sec-ch-ua') headers[key] = withChromeBrand(headers[key], CHROME_MAJOR)
+      else if (!firefox && k === 'sec-ch-ua-full-version-list')
+        headers[key] = withChromeBrand(headers[key], process.versions.chrome)
     }
     callback({ requestHeaders: headers })
   })
 }
 
 /** navigator.userAgent strony też musi pasować do nagłówka. */
-export function followGoogleLogin(wc: WebContents): void {
+export function followGoogleLogin(wc: WebContents, compat: () => boolean): void {
   const apply = (url: string): void => {
-    const ua = isGoogleLogin(url) ? FIREFOX_UA : chromeUserAgent()
+    const ua = isGoogleLogin(url) && compat() ? FIREFOX_UA : chromeUserAgent()
     if (wc.getUserAgent() !== ua) wc.setUserAgent(ua)
   }
   wc.on('did-start-navigation', (details) => {
     if (details.isMainFrame) apply(details.url)
   })
-  wc.on('did-create-window', (child) => followGoogleLogin(child.webContents))
+  wc.on('did-create-window', (child) => followGoogleLogin(child.webContents, compat))
 }
 
 function partitionFor(id: string): string {
@@ -252,14 +265,14 @@ export class AccountManager {
         sandbox: true,
         nodeIntegration: false,
         spellcheck: true,
-        additionalArguments: [`--mailowo-provider=${a.provider}`],
+        additionalArguments: [`--mailowo-provider=${a.provider}`, `--mailowo-compat=${a.googleCompat ? 1 : 0}`],
       },
     })
     view.setBackgroundColor('#ffffff')
     view.setVisible(false)
     const wc = view.webContents
-    followGoogleLogin(wc)
-    wc.setWindowOpenHandler(({ url }) => this.handleOpen(a, url))
+    followGoogleLogin(wc, () => this.compat(a.id))
+    wc.setWindowOpenHandler(({ url }) => this.handleOpen(a, url, wc))
     wc.on('will-navigate', (e, url) => {
       if (!this.isInApp(a, url)) {
         e.preventDefault()
@@ -278,7 +291,7 @@ export class AccountManager {
 
   private sessionFor(id: string): Session {
     const ses = session.fromPartition(partitionFor(id))
-    prepareSession(ses)
+    prepareSession(ses, () => this.compat(id))
     return ses
   }
 
@@ -294,7 +307,16 @@ export class AccountManager {
     }
   }
 
-  private handleOpen(a: Account, url: string): Electron.WindowOpenHandlerResponse {
+  private compat(id: string): boolean {
+    return !!this.find(id)?.googleCompat
+  }
+
+  private handleOpen(a: Account, url: string, opener: WebContents): Electron.WindowOpenHandlerResponse {
+    // Logowanie zawsze w samej zakładce: tam działają ustawienia sesji i wygląd przeglądarki.
+    if (/^https:\/\/(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com)\//.test(url)) {
+      void opener.loadURL(url)
+      return { action: 'deny' }
+    }
     if (url === 'about:blank' || this.isInApp(a, url)) {
       // Okna logowania i podglądu wiadomości w tej samej sesji konta.
       return {
@@ -306,7 +328,7 @@ export class AccountManager {
           webPreferences: {
             session: this.sessionFor(a.id),
             preload: join(__dirname, '../preload/account.js'),
-            additionalArguments: [`--mailowo-provider=${a.provider}`],
+            additionalArguments: [`--mailowo-provider=${a.provider}`, `--mailowo-compat=${a.googleCompat ? 1 : 0}`],
             contextIsolation: true,
             sandbox: true,
           },
@@ -484,6 +506,23 @@ export class AccountManager {
         label: a.notify ? 'Wycisz powiadomienia z tego konta' : 'Włącz powiadomienia z tego konta',
         click: () => this.update(id, { notify: !a.notify }),
       },
+      ...(a.provider === 'gmail'
+        ? [
+            {
+              label: 'Tryb zgodności logowania Google',
+              type: 'checkbox' as const,
+              checked: !!a.googleCompat,
+              click: () => {
+                a.googleCompat = !a.googleCompat
+                this.changed()
+                // Widok z nowymi ustawieniami.
+                const wasActive = this.data.activeId === id
+                this.destroyView(id)
+                if (wasActive) this.select(id)
+              },
+            },
+          ]
+        : []),
       { type: 'separator' },
       {
         label: 'Usuń konto…',

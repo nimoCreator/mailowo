@@ -26,6 +26,8 @@ export interface Account {
   /** Awatar pobrany automatycznie ze strony konta (np. Gmail). */
   avatar: string | null
   notify: boolean
+  /** Logowanie Google jako Firefox (gdy zwykły tryb jest blokowany). */
+  googleCompat?: boolean
 }
 
 export type AccountInput = Pick<Account, 'provider' | 'name' | 'url' | 'color' | 'icon' | 'notify'>

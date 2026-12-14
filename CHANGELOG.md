@@ -2,6 +2,13 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.1.2] - 2026-12-14
+
+- Logowanie do Google i Microsoftu otwiera się w samej zakładce zamiast w osobnym oknie.
+- Na stronie logowania Google Mailowo wygląda jak zwykły Chrome (spójne nagłówki i dane przeglądarki).
+- Koniec z ciągle wyskakującym oknem „Wybierz passkey”: od razu widać pole hasła, a passkey można wybrać ręcznie.
+- Nowa opcja w menu konta Gmail (prawy przycisk): „Tryb zgodności logowania Google”, na wypadek gdyby Google dalej blokował logowanie.
+
 ## [0.1.1] - 2026-12-14
 
 - Poprawka logowania do Google: Mailowo nie powinno już pokazywać komunikatu „This browser or app may not be secure”.
