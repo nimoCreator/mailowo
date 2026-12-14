@@ -10,7 +10,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
-    "dist": "npm run build && electron-builder --win --publish never",
+    "dist": "npm run release-notes && npm run build && electron-builder --win --publish never",
     "release-notes": "node scripts/release-notes.mjs"
   },
   "dependencies": {

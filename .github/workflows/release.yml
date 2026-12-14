@@ -1,9 +1,11 @@
 name: Release
 
 # Wydanie = tag vX.Y.Z zgodny z wersją w package.json i sekcją w CHANGELOG.md.
+# Albo ręcznie: Actions → Release → Run workflow (wydaje wersję z package.json na main).
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 jobs:
   release:
@@ -14,7 +16,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Token do mailowo-releases ustawiony
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Brak sekretu RELEASES_TOKEN w Settings → Secrets and variables → Actions"; exit 1
+          fi
       - name: Tag zgodny z package.json
+        if: github.ref_type == 'tag'
         shell: bash
         run: |
           v=$(node -p "require('./package.json').version")
@@ -26,7 +37,7 @@ jobs:
       - run: npm run release-notes
       - run: npm run build
       - name: Zbuduj i opublikuj w nimoCreator/mailowo-releases
-        run: npx electron-builder --win --publish always -c.releaseInfo.releaseNotesFile=release-notes.md
+        run: npx electron-builder --win --publish always
         env:
           # Fine-grained token z dostępem Contents: read and write tylko do nimoCreator/mailowo-releases
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
