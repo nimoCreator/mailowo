@@ -1,5 +1,5 @@
 <template>
-  <nav class="sidebar" aria-label="Konta">
+  <nav class="sidebar" :aria-label="t('app.accounts')">
     <div class="list">
       <button
         v-for="(a, i) in accounts"
@@ -19,15 +19,28 @@
         <span class="indicator"></span>
         <div class="avatar-wrap">
           <AccountAvatar :account="a" :size="40" />
-          <span v-if="(unread[a.id] ?? 0) > 0" class="badge">{{ badge(unread[a.id]!) }}</span>
+          <Transition name="badge">
+            <span v-if="(unread[a.id] ?? 0) > 0" :key="unread[a.id]!" class="badge">{{ badge(unread[a.id]!) }}</span>
+          </Transition>
         </div>
         <span class="name">{{ a.name }}</span>
       </button>
 
-      <button class="add" title="Dodaj konto" @click="$emit('add')">+</button>
+      <button class="add" :title="t('sidebar.add')" @click="$emit('add')">+</button>
     </div>
 
-    <button class="settings" title="Ustawienia" @click="$emit('settings')">
+    <button class="tool theme" :title="theme === 'dark' ? t('sidebar.toLight') : t('sidebar.toDark')" @click="$emit('toggleTheme')">
+      <Transition name="spin" mode="out-in">
+        <svg v-if="theme === 'dark'" key="moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path fill="currentColor" d="M12.1 22c-5.5 0-10-4.5-10-10 0-4.6 3.1-8.5 7.5-9.7.4-.1.8.1 1 .4.2.3.2.8-.1 1.1A7.3 7.3 0 0 0 20.2 14c.3-.3.8-.3 1.1-.1.3.2.5.6.4 1-1.2 4.3-5.1 7.1-9.6 7.1z" />
+        </svg>
+        <svg v-else key="sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.5" fill="currentColor" />
+          <path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" />
+        </svg>
+      </Transition>
+    </button>
+    <button class="tool settings" :title="t('sidebar.settings')" @click="$emit('settings')">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
         <path
           fill="currentColor"
@@ -41,6 +54,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import AccountAvatar from './AccountAvatar.vue'
+import { t } from '@/i18n'
 import type { Account, AccountStatus } from '@root/src/shared/types'
 
 const props = defineProps<{
@@ -48,8 +62,9 @@ const props = defineProps<{
   activeId: string | null
   unread: Record<string, number | null>
   status: Record<string, AccountStatus>
+  theme: 'dark' | 'light'
 }>()
-const emit = defineEmits<{ select: [id: string]; menu: [id: string]; add: []; settings: []; reorder: [ids: string[]] }>()
+const emit = defineEmits<{ select: [id: string]; menu: [id: string]; add: []; settings: []; toggleTheme: []; reorder: [ids: string[]] }>()
 
 const dragIndex = ref<number | null>(null)
 const overIndex = ref<number | null>(null)
@@ -61,8 +76,8 @@ function badge(n: number): string {
 function tooltip(a: Account): string {
   const n = props.unread[a.id]
   const parts = [a.name]
-  if (n != null) parts.push(n ? `${n} nieprzeczytanych` : 'brak nowych')
-  if (props.status[a.id] === 'asleep') parts.push('uśpiona')
+  if (n != null) parts.push(n ? t('sidebar.unread', { n }) : t('sidebar.noUnread'))
+  if (props.status[a.id] === 'asleep') parts.push(t('sidebar.asleep'))
   return parts.join(' · ')
 }
 
@@ -93,6 +108,7 @@ function onDrop(i: number): void {
   flex-direction: column;
   align-items: center;
   padding: 10px 0;
+  transition: background-color var(--t-rest);
 }
 .list {
   flex: 1;
@@ -103,6 +119,7 @@ function onDrop(i: number): void {
   flex-direction: column;
   align-items: center;
   gap: 4px;
+  padding-top: 6px;
   scrollbar-width: none;
 }
 .tab {
@@ -116,11 +133,8 @@ function onDrop(i: number): void {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   cursor: pointer;
-}
-.tab:hover .avatar-wrap {
-  transform: translateY(-1px);
 }
 .tab.over {
   box-shadow: inset 0 2px 0 var(--accent);
@@ -128,12 +142,14 @@ function onDrop(i: number): void {
 .indicator {
   position: absolute;
   left: 0;
-  top: 12px;
+  top: 26px;
   width: 4px;
   height: 0;
   border-radius: 0 4px 4px 0;
-  background: var(--text);
-  transition: height 0.15s;
+  background: var(--accent);
+  transition:
+    height var(--t-rest) var(--ease-pop),
+    top var(--t-rest) var(--ease-pop);
 }
 .tab:hover .indicator {
   height: 12px;
@@ -142,13 +158,31 @@ function onDrop(i: number): void {
 .tab.active .indicator {
   height: 32px;
   top: 10px;
+  box-shadow: 0 0 12px var(--accent);
 }
 .avatar-wrap {
   position: relative;
-  transition: transform 0.1s;
+  border-radius: 50%;
+  transition:
+    transform var(--t-hover) var(--ease-pop),
+    box-shadow var(--t-rest),
+    opacity var(--t-rest),
+    filter var(--t-rest);
+}
+.tab:hover .avatar-wrap {
+  transform: translateY(-2px) scale(1.05);
+}
+.tab:active .avatar-wrap {
+  transform: scale(0.94);
+}
+.tab.active .avatar-wrap {
+  box-shadow:
+    0 0 0 2px var(--bg-sidebar),
+    0 0 0 4px var(--accent);
 }
 .tab.asleep .avatar-wrap {
-  opacity: 0.6;
+  opacity: 0.55;
+  filter: grayscale(0.6);
 }
 .badge {
   position: absolute;
@@ -158,14 +192,32 @@ function onDrop(i: number): void {
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--accent);
+  background: var(--badge);
   color: #fff;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 18px;
   text-align: center;
   border: 2px solid var(--bg-sidebar);
   box-sizing: content-box;
+  box-shadow: 0 2px 8px rgb(241 71 37 / 0.45);
+}
+.badge-enter-active {
+  animation: badge-bounce 0.5s var(--ease-pop);
+}
+.badge-leave-active {
+  display: none;
+}
+@keyframes badge-bounce {
+  0% {
+    transform: scale(0.3);
+  }
+  60% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 .name {
   max-width: 68px;
@@ -174,40 +226,79 @@ function onDrop(i: number): void {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: color var(--t-hover);
 }
 .tab.active .name {
   color: var(--text);
+  font-weight: 700;
 }
 .add {
   margin-top: 6px;
   width: 40px;
   height: 40px;
-  border-radius: 12px;
-  border: 1px dashed var(--panel-border);
+  border-radius: 50%;
+  border: 1.5px dashed var(--panel-border);
   background: none;
   color: var(--text-muted);
   font-size: 22px;
   cursor: pointer;
   flex-shrink: 0;
+  transition:
+    color var(--t-hover),
+    border-color var(--t-hover),
+    transform var(--t-hover) var(--ease-pop),
+    background-color var(--t-hover);
 }
 .add:hover {
-  color: var(--text);
-  border-color: var(--text-muted);
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: rotate(90deg);
 }
-.settings {
-  margin-top: 8px;
+.tool {
+  margin-top: 6px;
   width: 40px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: 50%;
   border: 0;
   background: none;
   color: var(--text-muted);
   cursor: pointer;
   display: grid;
   place-items: center;
+  transition:
+    color var(--t-hover),
+    background-color var(--t-hover),
+    transform var(--t-active);
 }
-.settings:hover {
+.tool:hover {
   color: var(--text);
   background: var(--hover);
+}
+.tool:active {
+  transform: scale(0.9);
+}
+.settings:hover svg {
+  transform: rotate(60deg);
+}
+.settings svg {
+  transition: transform var(--t-rest) var(--ease-pop);
+}
+.theme:hover {
+  color: var(--accent);
+}
+.spin-enter-active,
+.spin-leave-active {
+  transition:
+    transform 0.2s,
+    opacity 0.2s;
+}
+.spin-enter-from {
+  transform: rotate(-90deg) scale(0.5);
+  opacity: 0;
+}
+.spin-leave-to {
+  transform: rotate(90deg) scale(0.5);
+  opacity: 0;
 }
 </style>

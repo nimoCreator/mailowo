@@ -1,8 +1,9 @@
-import { app, BrowserWindow, Menu, dialog, Notification, WebContentsView, session, shell, type Session, type WebContents } from 'electron'
+import { app, BrowserWindow, Menu, dialog, Notification, WebContentsView, nativeImage, session, shell, type Session, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Account, AccountInput, AccountStatus, Settings, UiState } from '../shared/types'
 import { provider } from '../shared/providers'
+import { translate, type MessageKey } from '../shared/i18n'
 import { load, save, saveNow, type Persisted } from './store'
 import { log } from './log'
 
@@ -112,6 +113,10 @@ export class AccountManager {
     this.onChange = fn
   }
 
+  t(key: MessageKey, params?: Record<string, string | number>): string {
+    return translate(this.data.settings.language, key, params)
+  }
+
   get settings(): Settings {
     return this.data.settings
   }
@@ -150,7 +155,7 @@ export class AccountManager {
     const account: Account = {
       id: randomUUID(),
       provider: input.provider,
-      name: input.name.trim() || p.label,
+      name: input.name.trim() || this.t(`provider.${input.provider}`),
       url: normalizeUrl(input.url || p.url),
       color: input.color || p.color,
       icon: input.icon ?? null,
@@ -402,10 +407,40 @@ export class AccountManager {
 
   private notify(a: Account, added: number, total: number): void {
     if (!this.data.settings.notifications || !a.notify || !Notification.isSupported()) return
+    void this.buildNotification(a, added, total)
+      .catch((err) => {
+        log.warn('notify details failed', err)
+        return this.plainNotification(a, added, total)
+      })
+      .then((content) => this.showNotification(content, a))
+  }
+
+  private plainNotification(a: Account, added: number, total: number): { title: string; body: string } {
+    const head = added === 1 ? this.t('notify.one') : this.t('notify.many', { n: added })
+    return { title: a.name, body: `${head} (${this.t('notify.total', { n: total })})` }
+  }
+
+  /** Dla Gmaila dociąga nadawcę i temat z kanału Atom. */
+  private async buildNotification(a: Account, added: number, total: number): Promise<{ title: string; body: string }> {
+    if (a.provider !== 'gmail') return this.plainNotification(a, added, total)
+    const feed = await this.fetchGmailFeed(a)
+    const entries = feed.entries.slice(0, Math.min(added, 3))
+    if (!entries.length) return this.plainNotification(a, added, total)
+    if (added === 1) {
+      const e = entries[0]
+      return { title: `${e.author} · ${a.name}`, body: e.title + (e.summary ? `\n${e.summary}` : '') }
+    }
+    const lines = entries.map((e) => `${e.author}: ${e.title}`)
+    if (added > entries.length) lines.push(this.t('notify.more', { n: added - entries.length }))
+    return { title: `${this.t('notify.many', { n: added })} · ${a.name}`, body: lines.join('\n') }
+  }
+
+  private showNotification(content: { title: string; body: string }, a: Account): void {
     const n = new Notification({
-      title: a.name,
-      body: added === 1 ? `Nowa wiadomość (nieprzeczytane: ${total})` : `Nowe wiadomości: ${added} (nieprzeczytane: ${total})`,
+      title: content.title,
+      body: content.body,
       silent: false,
+      ...(a.icon ? { icon: nativeImage.createFromDataURL(a.icon) } : {}),
     })
     n.on('click', () => {
       const win = this.getWindow()
@@ -417,6 +452,11 @@ export class AccountManager {
       this.select(a.id)
     })
     n.show()
+  }
+
+  testNotification(): void {
+    if (!Notification.isSupported()) return
+    new Notification({ title: this.t('notify.testTitle'), body: this.t('notify.testBody') }).show()
   }
 
   // ---------- usypianie i ciche sprawdzanie ----------
@@ -458,12 +498,16 @@ export class AccountManager {
   }
 
   private async checkGmailFeed(a: Account): Promise<void> {
+    const feed = await this.fetchGmailFeed(a)
+    if (feed.count != null) this.setUnread(a.id, feed.count)
+  }
+
+  /** Kanał Atom Gmaila: liczba nieprzeczytanych i najnowsze wiadomości (wymaga zalogowanej sesji). */
+  async fetchGmailFeed(a: Account): Promise<{ count: number | null; entries: FeedEntry[] }> {
     const base = a.url.match(/^https:\/\/mail\.google\.com\/mail\/u\/\d+\//)?.[0] ?? 'https://mail.google.com/mail/u/0/'
     const res = await this.sessionFor(a.id).fetch(base + 'feed/atom', { cache: 'no-store' })
     if (!res.ok) throw new Error(`feed ${res.status}`)
-    const text = await res.text()
-    const m = text.match(/<fullcount>(\d+)<\/fullcount>/)
-    if (m) this.setUnread(a.id, Number(m[1]))
+    return parseGmailFeed(await res.text(), this.t('notify.noSubject'))
   }
 
   /** Ładuje stronę w niewidocznym widoku, czeka na licznik i go zamyka. */
@@ -500,18 +544,18 @@ export class AccountManager {
     const win = this.getWindow()
     if (!a || !win) return
     Menu.buildFromTemplate([
-      { label: 'Edytuj konto…', click: () => onEdit(id) },
-      { label: 'Przeładuj', enabled: this.live.has(id), click: () => this.reload(id) },
-      { label: 'Uśpij', enabled: this.live.has(id) && id !== this.data.activeId, click: () => this.sleep(id) },
+      { label: this.t('menu.edit'), click: () => onEdit(id) },
+      { label: this.t('menu.reload'), enabled: this.live.has(id), click: () => this.reload(id) },
+      { label: this.t('menu.sleep'), enabled: this.live.has(id) && id !== this.data.activeId, click: () => this.sleep(id) },
       { type: 'separator' },
       {
-        label: a.notify ? 'Wycisz powiadomienia z tego konta' : 'Włącz powiadomienia z tego konta',
+        label: a.notify ? this.t('menu.mute') : this.t('menu.unmute'),
         click: () => this.update(id, { notify: !a.notify }),
       },
       ...(a.provider === 'gmail'
         ? [
             {
-              label: 'Tryb zgodności logowania Google',
+              label: this.t('menu.googleCompat'),
               type: 'checkbox' as const,
               checked: !!a.googleCompat,
               click: () => {
@@ -527,16 +571,16 @@ export class AccountManager {
         : []),
       { type: 'separator' },
       {
-        label: 'Usuń konto…',
+        label: this.t('menu.remove'),
         click: async () => {
           const r = await dialog.showMessageBox(win, {
             type: 'warning',
-            buttons: ['Usuń', 'Anuluj'],
+            buttons: [this.t('remove.confirm'), this.t('common.cancel')],
             defaultId: 1,
             cancelId: 1,
-            title: 'Usuń konto',
-            message: `Usunąć konto „${a.name}”?`,
-            detail: 'Zakładka zniknie, a Mailowo wyloguje się z tego konta. Twoja poczta na serwerze zostaje bez zmian.',
+            title: this.t('remove.title'),
+            message: this.t('remove.message', { name: a.name }),
+            detail: this.t('remove.detail'),
           })
           if (r.response === 0) await this.remove(id)
         },
@@ -558,4 +602,50 @@ function normalizeUrl(url: string): string {
   const t = url.trim()
   if (!t) return t
   return /^https?:\/\//i.test(t) ? t : `https://${t}`
+}
+
+export interface FeedEntry {
+  title: string
+  summary: string
+  author: string
+  email: string
+  issued: string
+}
+
+function decodeXml(s: string): string {
+  return s
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&amp;/g, '&')
+    .trim()
+}
+
+function inner(xml: string, name: string): string {
+  const open = xml.indexOf(`<${name}>`)
+  if (open < 0) return ''
+  const close = xml.indexOf(`</${name}>`, open)
+  return close < 0 ? '' : xml.slice(open + name.length + 2, close)
+}
+
+export function parseGmailFeed(xml: string, noSubject: string): { count: number | null; entries: FeedEntry[] } {
+  const count = inner(xml, 'fullcount')
+  const entries: FeedEntry[] = []
+  for (const m of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+    const body = m[1]
+    const author = inner(body, 'author')
+    const name = decodeXml(inner(author, 'name'))
+    const email = decodeXml(inner(author, 'email'))
+    entries.push({
+      title: decodeXml(inner(body, 'title')) || noSubject,
+      summary: decodeXml(inner(body, 'summary')),
+      author: name || email,
+      email,
+      issued: decodeXml(inner(body, 'issued')),
+    })
+  }
+  return { count: count ? Number(count) : null, entries }
 }

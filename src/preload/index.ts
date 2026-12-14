@@ -29,6 +29,7 @@ const api: MailowoApi = {
   selectAccount: (id) => ipcRenderer.invoke('accounts:select', id),
   showAccountMenu: (id) => ipcRenderer.invoke('accounts:menu', id),
   updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
+  testNotification: () => ipcRenderer.invoke('notify:test'),
   setOverlay: (open) => ipcRenderer.invoke('ui:overlay', open),
   setBadge: (total, overlayPng, trayPng) => ipcRenderer.invoke('ui:badge', total, overlayPng, trayPng),
 }

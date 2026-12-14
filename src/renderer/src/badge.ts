@@ -16,7 +16,7 @@ function label(n: number): string {
 }
 
 function drawBubble(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, text: string): void {
-  ctx.fillStyle = '#e8453c'
+  ctx.fillStyle = '#f14725'
   ctx.strokeStyle = '#ffffff'
   ctx.lineWidth = Math.max(1, r * 0.18)
   ctx.beginPath()

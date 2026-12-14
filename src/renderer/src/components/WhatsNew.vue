@@ -2,13 +2,13 @@
   <div class="backdrop" @click.self="$emit('close')">
     <section class="dialog" role="dialog" aria-labelledby="whats-new-title">
       <header>
-        <h2 id="whats-new-title">Co nowego</h2>
-        <button class="close" aria-label="Zamknij" @click="$emit('close')">✕</button>
+        <h2 id="whats-new-title">✨ {{ t('whatsNew.title') }}</h2>
+        <button class="close" :aria-label="t('common.close')" @click="$emit('close')">✕</button>
       </header>
       <div class="entries">
         <article v-for="entry in entries" :key="entry.version" class="entry">
           <h3>
-            Wersja {{ entry.version }}
+            {{ t('whatsNew.version', { v: entry.version }) }}
             <span class="date">{{ formatDate(entry.date) }}</span>
           </h3>
           <ul>
@@ -17,7 +17,7 @@
         </article>
       </div>
       <footer>
-        <button class="ok" @click="$emit('close')">OK</button>
+        <button class="btn primary" @click="$emit('close')">{{ t('common.ok') }}</button>
       </footer>
     </section>
   </div>
@@ -26,6 +26,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
 import { formatDate, type ChangelogEntry } from '@/changelog'
+import { t } from '@/i18n'
 
 defineProps<{ entries: ChangelogEntry[] }>()
 const emit = defineEmits<{ close: [] }>()
@@ -42,8 +43,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   position: fixed;
   inset: 0;
   background: rgb(0 0 0 / 0.5);
+  backdrop-filter: blur(4px);
   display: grid;
   place-items: center;
+  animation: fade-in 0.2s both;
 }
 .dialog {
   width: min(560px, 90vw);
@@ -53,6 +56,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   background: var(--panel);
   border: 1px solid var(--panel-border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  animation: pop-in 0.3s var(--ease-pop) both;
 }
 header {
   display: flex;

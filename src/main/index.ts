@@ -43,7 +43,7 @@ function createWindow(): void {
     minHeight: 500,
     show: false,
     title: 'Mailowo',
-    backgroundColor: resolvedTheme() === 'dark' ? '#17181b' : '#f4f5f7',
+    backgroundColor: resolvedTheme() === 'dark' ? '#101010' : '#f4f6f8',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -108,6 +108,8 @@ function updateSettings(patch: Partial<Settings>): void {
   const s = { ...accounts.data.settings, ...patch }
   s.sleepAfterMin = Math.max(0, Math.min(240, Number(s.sleepAfterMin) || 0))
   s.checkEveryMin = Math.max(1, Math.min(60, Number(s.checkEveryMin) || 5))
+  if (s.language !== 'pl' && s.language !== 'en') s.language = 'en'
+  if (!['dark', 'light', 'system'].includes(s.theme)) s.theme = 'dark'
   accounts.data.settings = s
   applySettings(s)
   accounts.persist()
@@ -140,11 +142,12 @@ function registerIpc(): void {
     accounts.showMenu(id, (editId) => mainWindow?.webContents.send('ui:editAccount', editId)),
   )
   ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => updateSettings(patch))
+  ipcMain.handle('notify:test', () => accounts.testNotification())
   ipcMain.handle('ui:overlay', (_e, open: boolean) => accounts.setOverlay(Boolean(open)))
   ipcMain.handle('ui:badge', (_e, total: number, overlayPng: string | null, trayPng: string) => {
     if (process.platform === 'win32' && mainWindow) {
       if (total > 0 && overlayPng) {
-        mainWindow.setOverlayIcon(nativeImage.createFromDataURL(overlayPng), `${total} nieprzeczytanych`)
+        mainWindow.setOverlayIcon(nativeImage.createFromDataURL(overlayPng), accounts.t('sidebar.unread', { n: total }))
       } else {
         mainWindow.setOverlayIcon(null, '')
       }

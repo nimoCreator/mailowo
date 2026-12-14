@@ -24,7 +24,7 @@ export class TrayController {
 
   refresh(): void {
     const total = this.accounts.total()
-    this.tray.setToolTip(total ? `Mailowo: ${total} nieprzeczytanych` : 'Mailowo')
+    this.tray.setToolTip(total ? this.accounts.t('tray.unread', { n: total }) : 'Mailowo')
     const state = this.accounts.state('dark')
     const accountItems = state.accounts.map((a) => {
       const n = state.unread[a.id]
@@ -32,17 +32,17 @@ export class TrayController {
     })
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: 'Otwórz Mailowo', click: () => this.actions.show() },
+        { label: this.accounts.t('tray.open'), click: () => this.actions.show() },
         ...(accountItems.length ? [{ type: 'separator' as const }, ...accountItems] : []),
         { type: 'separator' },
         {
-          label: 'Powiadomienia',
+          label: this.accounts.t('tray.notifications'),
           type: 'checkbox',
           checked: state.settings.notifications,
           click: (item) => this.accounts.updateSettingsFromTray({ notifications: item.checked }),
         },
         { type: 'separator' },
-        { label: 'Zakończ', click: () => this.actions.quit() },
+        { label: this.accounts.t('tray.quit'), click: () => this.actions.quit() },
       ]),
     )
   }

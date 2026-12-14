@@ -1,35 +1,53 @@
-/* Tymczasowe tokeny. Zostaną podmienione na BasicUI (@nimo/basic-ui). */
+/* Wygląd w duchu nimoweb / BasicUI: niebieski akcent, przyciski-pigułki, miękkie przejścia. */
 :root {
   color-scheme: dark;
-  --bg: #17181b;
-  --bg-sidebar: #111214;
-  --panel: #202226;
-  --panel-border: #2c2f35;
-  --text: #e8e9ec;
-  --text-muted: #9a9ea8;
-  --accent: #e8453c;
+  --bg: #101010;
+  --bg-sidebar: #080808;
+  --panel: #181818;
+  --panel-raised: #222222;
+  --panel-border: #282828;
+  --text: #f0f0f0;
+  --text-muted: #a0a0a0;
+  --accent: #00aaff;
+  --accent-light: #50c5ff;
+  --accent-dark: #0088cc;
   --accent-text: #ffffff;
+  --accent-soft: rgb(0 170 255 / 0.14);
+  --badge: #f14725;
+  --danger: #f14725;
   --hover: rgb(255 255 255 / 0.06);
   --active: rgb(255 255 255 / 0.1);
-  --radius: 10px;
+  --shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+  --radius: 16px;
+  --radius-s: 10px;
+  --pill: 999rem;
   --unit-s: 8px;
   --unit-m: 16px;
   --unit-l: 24px;
+  --t-rest: 0.25s;
+  --t-hover: 0.15s;
+  --t-active: 0.1s;
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
   font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
 }
 
-/* Jasny motyw włączany w ustawieniach (etap 4). */
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: #f4f5f7;
-  --bg-sidebar: #e9ebef;
+  --bg: #f4f6f8;
+  --bg-sidebar: #e8ebef;
   --panel: #ffffff;
-  --panel-border: #dfe2e7;
-  --text: #1b1d21;
-  --text-muted: #5d6470;
+  --panel-raised: #f4f6f8;
+  --panel-border: #dde1e6;
+  --text: #101010;
+  --text-muted: #606060;
+  --accent: #0096d6;
+  --accent-light: #00b4ff;
+  --accent-dark: #0d6fb1;
+  --accent-soft: rgb(0 150 214 / 0.12);
   --hover: rgb(0 0 0 / 0.05);
   --active: rgb(0 0 0 / 0.08);
+  --shadow: 0 20px 60px rgb(0 0 0 / 0.18);
 }
 
 *,
@@ -45,41 +63,99 @@ body,
   height: 100%;
   background: var(--bg);
   color: var(--text);
+  transition:
+    background-color var(--t-rest),
+    color var(--t-rest);
 }
 
 button {
   font: inherit;
 }
 
+::selection {
+  background: var(--accent-soft);
+}
+
 /* Wspólne kontrolki */
 .btn {
-  padding: 7px 16px;
-  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: var(--pill);
   border: 1px solid var(--panel-border);
   background: transparent;
   color: var(--text);
+  font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color var(--t-hover),
+    border-color var(--t-hover),
+    box-shadow var(--t-hover),
+    transform var(--t-active);
 }
 .btn:hover:not(:disabled) {
-  background: var(--hover);
+  border-color: var(--text-muted);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: linear-gradient(180deg, var(--accent-light), var(--accent));
+  border-color: var(--accent-dark);
   color: var(--accent-text);
 }
 .btn.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-  background: var(--accent);
+  box-shadow: 0 4px 14px rgb(0 170 255 / 0.35);
+  border-color: var(--accent-dark);
 }
 .btn.danger {
-  color: var(--accent);
+  color: var(--danger);
 }
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
+
+/* Przełącznik segmentowy (motyw, język) */
+.segmented {
+  display: inline-flex;
+  padding: 4px;
+  gap: 4px;
+  border-radius: var(--pill);
+  background: var(--panel-raised);
+  border: 1px solid var(--panel-border);
+}
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background-color var(--t-hover),
+    color var(--t-hover),
+    transform var(--t-active);
+}
+.segmented button:hover {
+  color: var(--text);
+}
+.segmented button:active {
+  transform: scale(0.95);
+}
+.segmented button.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 2px 10px rgb(0 170 255 / 0.3);
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -88,6 +164,7 @@ button {
 }
 .field > span {
   font-size: 12.5px;
+  font-weight: 600;
   color: var(--text-muted);
 }
 .field small {
@@ -102,13 +179,17 @@ select {
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--panel-border);
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  padding: 9px 12px;
   outline: none;
+  transition:
+    border-color var(--t-hover),
+    box-shadow var(--t-hover);
 }
 input:focus,
 select:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .check {
   display: flex;
@@ -121,4 +202,40 @@ select:focus {
   width: 16px;
   height: 16px;
   accent-color: var(--accent);
+}
+
+/* Przewijanie */
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--panel-border);
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

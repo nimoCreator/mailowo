@@ -1,3 +1,5 @@
+import type { Language, MessageKey } from './i18n'
+export type { Language, MessageKey }
 export type UpdateStatus =
   | { state: 'idle' }
   | { state: 'dev' }
@@ -5,7 +7,7 @@ export type UpdateStatus =
   | { state: 'latest' }
   | { state: 'downloading'; version?: string; percent?: number }
   | { state: 'ready'; version: string }
-  | { state: 'error'; message: string }
+  | { state: 'error'; message: MessageKey }
 
 export interface AppInfo {
   version: string
@@ -36,6 +38,7 @@ export type Theme = 'dark' | 'light' | 'system'
 
 export interface Settings {
   theme: Theme
+  language: Language
   autostart: boolean
   closeToTray: boolean
   notifications: boolean
@@ -75,6 +78,7 @@ export interface MailowoApi {
   selectAccount(id: string | null): Promise<void>
   showAccountMenu(id: string): Promise<void>
   updateSettings(patch: Partial<Settings>): Promise<void>
+  testNotification(): Promise<void>
   /** Renderer otwiera okno dialogowe: widoki kont trzeba schować, bo przykryłyby dialog. */
   setOverlay(open: boolean): Promise<void>
   setBadge(total: number, overlayPng: string | null, trayPng: string): Promise<void>

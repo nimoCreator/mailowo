@@ -1,6 +1,7 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import electronUpdater from 'electron-updater'
 import type { UpdateStatus } from '../shared/types'
+import type { MessageKey } from '../shared/i18n'
 import { log } from './log'
 
 const { autoUpdater } = electronUpdater
@@ -8,12 +9,12 @@ const { autoUpdater } = electronUpdater
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
 const CHECK_TIMEOUT_MS = 30 * 1000
 
-function friendlyError(err: unknown): string {
+function friendlyError(err: unknown): MessageKey {
   const msg = String((err as Error)?.message ?? err)
-  if (/No published versions/i.test(msg)) return 'Nie ma jeszcze żadnej opublikowanej wersji.'
-  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|net::ERR_/i.test(msg)) return 'Brak połączenia z serwerem aktualizacji.'
-  if (/40[34]/.test(msg)) return 'Serwer aktualizacji odmówił dostępu.'
-  return 'Nie udało się sprawdzić aktualizacji.'
+  if (/No published versions/i.test(msg)) return 'update.noVersions'
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|net::ERR_/i.test(msg)) return 'update.offline'
+  if (/40[34]/.test(msg)) return 'update.denied'
+  return 'update.failed'
 }
 
 export function initUpdater(getWindow: () => BrowserWindow | null): void {
@@ -39,13 +40,13 @@ export function initUpdater(getWindow: () => BrowserWindow | null): void {
     send({ state: 'checking' })
     // Sprawdzanie nigdy nie wisi w nieskończoność.
     timeout = setTimeout(() => {
-      if (last.state === 'checking') send({ state: 'error', message: 'Serwer aktualizacji nie odpowiada.' })
+      if (last.state === 'checking') send({ state: 'error', message: 'update.offline' })
     }, CHECK_TIMEOUT_MS)
     try {
       const result = await autoUpdater.checkForUpdates()
       // Gdy aktualizator jest nieaktywny, nie wysyła żadnych zdarzeń: nie zostawiaj stanu „sprawdzam”.
       if ((last as UpdateStatus).state === 'checking') {
-        if (!result) send({ state: 'error', message: 'Aktualizacje nie są dostępne w tej instalacji.' })
+        if (!result) send({ state: 'error', message: 'update.unavailable' })
         else if (!result.isUpdateAvailable) send({ state: 'latest' })
       }
     } catch (err) {

@@ -2,6 +2,15 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.2.0] - 2026-12-15
+
+- Język polski i angielski: przełącznik z flagami w ustawieniach i na ekranie powitalnym. Przy pierwszym uruchomieniu Mailowo wybiera język systemu.
+- Szybkie przełączanie trybu jasnego i ciemnego przyciskiem w pasku bocznym (oraz motyw systemowy w ustawieniach).
+- Nowy wygląd: niebieski akcent, zaokrąglone przyciski, animowane okna, liczniki i ekran powitalny.
+- Powiadomienia z Gmaila pokazują nadawcę i temat (przy kilku nowych listach: lista nadawców i tematów). Kliknięcie otwiera właściwe konto.
+- Przycisk „Wyślij testowe powiadomienie” w ustawieniach.
+- Menu konta, menu w zasobniku i komunikaty aktualizacji też są tłumaczone.
+
 ## [0.1.3] - 2026-12-15
 
 - Outlook i poczta przez WWW nie otwierają się już w zewnętrznej przeglądarce: przekierowania logowania (Microsoft, logowanie uczelni lub firmy, webmail hostingu) zostają w zakładce.

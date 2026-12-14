@@ -2,6 +2,7 @@ import type { Settings } from './types'
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
+  language: 'pl',
   autostart: false,
   closeToTray: true,
   notifications: true,

@@ -1,5 +1,5 @@
 <template>
-  <Modal :title="editing ? 'Edytuj konto' : 'Dodaj konto'" @close="$emit('close')">
+  <Modal :title="editing ? t('account.edit') : t('account.add')" @close="$emit('close')">
     <div v-if="!editing" class="providers">
       <button
         v-for="p in PROVIDERS"
@@ -9,26 +9,26 @@
         @click="pickProvider(p.id)"
       >
         <span class="dot" :style="{ background: p.color }"></span>
-        {{ p.label }}
+        {{ t(`provider.${p.id}`) }}
       </button>
     </div>
 
     <label class="field">
-      <span>Nazwa na zakładce</span>
+      <span>{{ t('account.name') }}</span>
       <input ref="nameInput" v-model="form.name" type="text" maxlength="40" :placeholder="namePlaceholder" />
     </label>
 
     <label v-if="form.provider === 'custom' || editing" class="field">
-      <span>Adres strony poczty</span>
+      <span>{{ t('account.url') }}</span>
       <input v-model="form.url" type="url" placeholder="https://poczta.example.com" />
-      <small v-if="form.provider === 'custom'">Strona, na której logujesz się do poczty w przeglądarce (np. webmail Twojego hostingu).</small>
+      <small v-if="form.provider === 'custom'">{{ t('account.urlHint') }}</small>
     </label>
     <p v-if="form.provider === 'gmail' && !editing" class="hint">
-      Każde konto Gmail dodajesz osobno. Po dodaniu zalogujesz się w zakładce, a Mailowo zapamięta logowanie.
+      {{ t('account.gmailHint') }}
     </p>
 
     <div class="field">
-      <span>Ikonka</span>
+      <span>{{ t('account.icon') }}</span>
       <div class="icon-row">
         <AccountAvatar :account="preview" :size="48" />
         <div class="colors">
@@ -38,29 +38,29 @@
             class="swatch"
             :class="{ selected: !form.icon && form.color === c }"
             :style="{ background: c }"
-            :aria-label="`Kolor ${c}`"
+            :aria-label="t('account.color', { c })"
             @click="pickColor(c)"
           ></button>
         </div>
       </div>
       <div class="icon-actions">
-        <button class="btn" @click="fileInput?.click()">Wybierz obrazek…</button>
-        <button v-if="form.icon" class="btn" @click="form.icon = null">Usuń obrazek</button>
+        <button class="btn" @click="fileInput?.click()">{{ t('account.pickImage') }}</button>
+        <button v-if="form.icon" class="btn" @click="form.icon = null">{{ t('account.removeImage') }}</button>
         <input ref="fileInput" type="file" accept="image/*" hidden @change="onFile" />
       </div>
-      <small>Bez obrazka zakładka pokazuje awatar konta (Gmail) albo inicjały w wybranym kolorze.</small>
+      <small>{{ t('account.iconHint') }}</small>
     </div>
 
     <label class="check">
       <input v-model="form.notify" type="checkbox" />
-      Powiadomienia o nowych wiadomościach z tego konta
+      {{ t('account.notify') }}
     </label>
 
     <p v-if="error" class="error">{{ error }}</p>
 
     <template #footer>
-      <button class="btn" @click="$emit('close')">Anuluj</button>
-      <button class="btn primary" @click="submit">{{ editing ? 'Zapisz' : 'Dodaj konto' }}</button>
+      <button class="btn" @click="$emit('close')">{{ t('common.cancel') }}</button>
+      <button class="btn primary" @click="submit">{{ editing ? t('common.save') : t('account.add') }}</button>
     </template>
   </Modal>
 </template>
@@ -69,6 +69,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import Modal from './Modal.vue'
 import AccountAvatar from './AccountAvatar.vue'
+import { t } from '@/i18n'
 import { COLORS, PROVIDERS, provider } from '@root/src/shared/providers'
 import type { Account, AccountInput, ProviderId } from '@root/src/shared/types'
 
@@ -76,6 +77,7 @@ const props = defineProps<{ account?: Account | null }>()
 const emit = defineEmits<{ close: []; save: [input: AccountInput] }>()
 
 const editing = computed(() => !!props.account)
+const providerLabel = (id: ProviderId): string => t(`provider.${id}`)
 const nameInput = ref<HTMLInputElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const error = ref('')
@@ -93,9 +95,9 @@ const form = reactive<AccountInput>(
     : { provider: 'gmail', name: '', url: '', color: provider('gmail').color, icon: null, notify: true },
 )
 
-const namePlaceholder = computed(() => (form.provider === 'gmail' ? 'np. Prywatny, Praca, Firma' : provider(form.provider).label))
+const namePlaceholder = computed(() => (form.provider === 'gmail' ? t('account.namePlaceholder') : providerLabel(form.provider)))
 const preview = computed(() => ({
-  name: form.name || provider(form.provider).label,
+  name: form.name || providerLabel(form.provider),
   color: form.color,
   icon: form.icon,
   avatar: props.account?.avatar ?? null,
@@ -137,19 +139,19 @@ function submit(): void {
   if (form.provider === 'custom' || editing.value) {
     const url = form.url.trim()
     if (form.provider === 'custom' && !url) {
-      error.value = 'Podaj adres strony poczty.'
+      error.value = t('account.errUrl')
       return
     }
     if (url) {
       try {
         new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`)
       } catch {
-        error.value = 'To nie wygląda na poprawny adres strony.'
+        error.value = t('account.errBadUrl')
         return
       }
     }
   }
-  emit('save', { ...form, name: form.name.trim() || provider(form.provider).label })
+  emit('save', { ...form, name: form.name.trim() || providerLabel(form.provider) })
 }
 
 onMounted(() => nameInput.value?.focus())
@@ -175,12 +177,22 @@ onMounted(() => nameInput.value?.focus())
   text-align: left;
   font: inherit;
 }
+.provider {
+  transition:
+    background-color var(--t-hover),
+    border-color var(--t-hover),
+    transform var(--t-active);
+}
 .provider:hover {
   background: var(--hover);
 }
+.provider:active {
+  transform: scale(0.98);
+}
 .provider.selected {
   border-color: var(--accent);
-  background: var(--active);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .dot {
   width: 10px;
@@ -211,8 +223,15 @@ onMounted(() => nameInput.value?.focus())
   border: 2px solid transparent;
   cursor: pointer;
 }
+.swatch {
+  transition: transform var(--t-hover) var(--ease-pop);
+}
+.swatch:hover {
+  transform: scale(1.15);
+}
 .swatch.selected {
   border-color: var(--text);
+  transform: scale(1.15);
 }
 .icon-actions {
   display: flex;
@@ -220,7 +239,7 @@ onMounted(() => nameInput.value?.focus())
   margin-top: 4px;
 }
 .error {
-  color: var(--accent);
+  color: var(--danger);
   margin: 0;
 }
 </style>

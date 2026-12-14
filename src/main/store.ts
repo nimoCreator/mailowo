@@ -4,6 +4,7 @@ import { join, dirname } from 'node:path'
 import type { Account, Settings } from '../shared/types'
 import { log } from './log'
 import { DEFAULT_SETTINGS } from '../shared/defaults'
+import { languageFromLocale } from '../shared/i18n'
 
 export interface Persisted {
   accounts: Account[]
@@ -30,12 +31,18 @@ export function load(): Persisted {
     const raw = JSON.parse(readFileSync(file(), 'utf8')) as Partial<Persisted>
     return {
       accounts: Array.isArray(raw.accounts) ? raw.accounts : [],
-      settings: { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        language: languageFromLocale(app.getLocale()),
+        ...(raw.settings ?? {}),
+      },
       activeId: raw.activeId ?? null,
       window: { ...DEFAULTS.window, ...(raw.window ?? {}) },
     }
   } catch {
-    return structuredClone(DEFAULTS)
+    const fresh = structuredClone(DEFAULTS)
+    fresh.settings.language = languageFromLocale(app.getLocale())
+    return fresh
   }
 }
 

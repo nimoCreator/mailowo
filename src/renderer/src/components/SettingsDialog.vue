@@ -1,67 +1,77 @@
 <template>
-  <Modal title="Ustawienia" @close="$emit('close')">
-    <h3>Wygląd</h3>
-    <label class="field">
-      <span>Motyw</span>
-      <select :value="settings.theme" @change="set({ theme: ($event.target as HTMLSelectElement).value as Theme })">
-        <option value="dark">Ciemny</option>
-        <option value="light">Jasny</option>
-        <option value="system">Jak w Windowsie</option>
-      </select>
-    </label>
+  <Modal :title="t('settings.title')" @close="$emit('close')">
+    <h3>{{ t('settings.look') }}</h3>
+    <div class="line">
+      <span>{{ t('settings.theme') }}</span>
+      <div class="segmented" role="radiogroup">
+        <button
+          v-for="th in themes"
+          :key="th.id"
+          type="button"
+          role="radio"
+          :aria-checked="settings.theme === th.id"
+          :class="{ active: settings.theme === th.id }"
+          @click="set({ theme: th.id })"
+        >
+          <span aria-hidden="true">{{ th.icon }}</span>{{ t(th.label) }}
+        </button>
+      </div>
+    </div>
+    <div class="line">
+      <span>{{ t('settings.language') }}</span>
+      <LanguageSwitch :language="settings.language" @change="(l) => set({ language: l })" />
+    </div>
 
-    <h3>Uruchamianie i okno</h3>
+    <h3>{{ t('settings.startup') }}</h3>
     <label class="check">
       <input type="checkbox" :checked="settings.autostart" @change="toggle('autostart', $event)" />
-      Uruchamiaj Mailowo razem z Windowsem (w tle, w zasobniku)
+      {{ t('settings.autostart') }}
     </label>
     <label class="check">
       <input type="checkbox" :checked="settings.closeToTray" @change="toggle('closeToTray', $event)" />
-      Krzyżyk chowa okno do zasobnika zamiast zamykać aplikację
+      {{ t('settings.closeToTray') }}
     </label>
 
-    <h3>Powiadomienia</h3>
-    <label class="check">
-      <input type="checkbox" :checked="settings.notifications" @change="toggle('notifications', $event)" />
-      Pokazuj powiadomienia o nowych wiadomościach
-    </label>
+    <h3>{{ t('settings.notifications') }}</h3>
+    <div class="line">
+      <label class="check">
+        <input type="checkbox" :checked="settings.notifications" @change="toggle('notifications', $event)" />
+        {{ t('settings.notify') }}
+      </label>
+      <button class="btn small" @click="testNotify">🔔 {{ t('settings.notifyTest') }}</button>
+    </div>
 
-    <h3>Oszczędzanie pamięci</h3>
+    <h3>{{ t('settings.memory') }}</h3>
     <div class="row">
       <label class="field">
-        <span>Usypiaj nieużywane zakładki po</span>
+        <span>{{ t('settings.sleepAfter') }}</span>
         <select :value="settings.sleepAfterMin" @change="setNum('sleepAfterMin', $event)">
-          <option :value="0">nigdy</option>
-          <option :value="5">5 minutach</option>
-          <option :value="10">10 minutach</option>
-          <option :value="30">30 minutach</option>
-          <option :value="60">1 godzinie</option>
+          <option :value="0">{{ t('settings.never') }}</option>
+          <option v-for="n in [5, 10, 30]" :key="n" :value="n">{{ t('settings.minutesAfter', { n }) }}</option>
+          <option :value="60">{{ t('settings.hourAfter') }}</option>
         </select>
       </label>
       <label class="field">
-        <span>Sprawdzaj uśpione konta co</span>
+        <span>{{ t('settings.checkEvery') }}</span>
         <select :value="settings.checkEveryMin" @change="setNum('checkEveryMin', $event)">
-          <option :value="2">2 minuty</option>
-          <option :value="5">5 minut</option>
-          <option :value="10">10 minut</option>
-          <option :value="15">15 minut</option>
+          <option v-for="n in [2, 5, 10, 15]" :key="n" :value="n">{{ t('settings.minutes', { n }) }}</option>
         </select>
       </label>
     </div>
-    <p class="muted">Uśpiona zakładka nie zajmuje pamięci, a logowanie zostaje. Licznik nowych maili dalej się odświeża.</p>
+    <p class="muted">{{ t('settings.memoryHint') }}</p>
 
-    <h3>O aplikacji</h3>
+    <h3>{{ t('settings.about') }}</h3>
     <div class="about">
       <div>
         <strong>Mailowo {{ info?.version }}</strong>
         <div class="muted">{{ updateText }}</div>
       </div>
-      <button v-if="update.state === 'ready'" class="btn primary" @click="install">Uruchom ponownie</button>
-      <button v-else-if="update.state !== 'dev'" class="btn" :disabled="busy" @click="check">Sprawdź aktualizacje</button>
+      <button v-if="update.state === 'ready'" class="btn primary" @click="install">{{ t('settings.restart') }}</button>
+      <button v-else-if="update.state !== 'dev'" class="btn" :disabled="busy" @click="check">{{ t('settings.checkUpdates') }}</button>
     </div>
     <div class="links">
-      <button class="link" @click="$emit('whatsNew')">Historia zmian</button>
-      <button class="link" @click="openLogs">Dziennik błędów</button>
+      <button class="link" @click="$emit('whatsNew')">{{ t('settings.history') }}</button>
+      <button class="link" @click="openLogs">{{ t('settings.logs') }}</button>
     </div>
   </Modal>
 </template>
@@ -69,10 +79,19 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import Modal from './Modal.vue'
+import LanguageSwitch from './LanguageSwitch.vue'
+import { t } from '@/i18n'
+import type { MessageKey } from '@root/src/shared/i18n'
 import type { AppInfo, Settings, Theme, UpdateStatus } from '@root/src/shared/types'
 
 defineProps<{ settings: Settings }>()
 defineEmits<{ close: []; whatsNew: [] }>()
+
+const themes: Array<{ id: Theme; label: MessageKey; icon: string }> = [
+  { id: 'light', label: 'settings.light', icon: '☀️' },
+  { id: 'dark', label: 'settings.dark', icon: '🌙' },
+  { id: 'system', label: 'settings.system', icon: '💻' },
+]
 
 const info = ref<AppInfo | null>(null)
 const update = ref<UpdateStatus>({ state: 'idle' })
@@ -83,19 +102,19 @@ const updateText = computed(() => {
   const s = update.value
   switch (s.state) {
     case 'dev':
-      return 'Tryb deweloperski.'
+      return t('update.dev')
     case 'checking':
-      return 'Sprawdzam aktualizacje…'
+      return t('update.checking')
     case 'latest':
-      return 'Masz najnowszą wersję.'
+      return t('update.latest')
     case 'downloading':
-      return `Pobieram wersję ${s.version ?? ''}${s.percent ? ` (${Math.round(s.percent)}%)` : ''}…`
+      return t('update.downloading', { version: s.version ?? '', percent: s.percent ? ` (${Math.round(s.percent)}%)` : '' })
     case 'ready':
-      return `Wersja ${s.version} jest gotowa do instalacji.`
+      return t('update.ready', { version: s.version })
     case 'error':
-      return s.message
+      return t(s.message)
     default:
-      return 'Aktualizacje sprawdzają się automatycznie.'
+      return t('update.idle')
   }
 })
 
@@ -111,6 +130,7 @@ function setNum(key: 'sleepAfterMin' | 'checkEveryMin', e: Event): void {
 const check = (): Promise<void> => window.mailowo.checkForUpdates()
 const install = (): Promise<void> => window.mailowo.installUpdate()
 const openLogs = (): Promise<void> => window.mailowo.openLogs()
+const testNotify = (): Promise<void> => window.mailowo.testNotification()
 
 onMounted(async () => {
   off = window.mailowo.onUpdateStatus((s) => (update.value = s))
@@ -126,6 +146,23 @@ h3 {
   letter-spacing: 0.04em;
   color: var(--text-muted);
   margin: var(--unit-l) 0 var(--unit-s);
+}
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--unit-m);
+  margin-bottom: var(--unit-s);
+}
+.line > span {
+  font-weight: 600;
+}
+.line .check {
+  margin: 0;
+}
+.btn.small {
+  padding: 5px 12px;
+  font-size: 12.5px;
 }
 h3:first-child {
   margin-top: var(--unit-s);
@@ -164,5 +201,9 @@ p.muted {
   color: var(--accent);
   cursor: pointer;
   font: inherit;
+  font-weight: 600;
+}
+.link:hover {
+  text-decoration: underline;
 }
 </style>
