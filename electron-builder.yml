@@ -21,10 +21,7 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Mailowo
   deleteAppDataOnUninstall: false
-# Opis wydania generuje `npm run release-notes` z CHANGELOG.md.
-releaseInfo:
-  releaseNotesFile: release-notes.md
-# Instalatory i latest.yml trafiają do publicznego repo, z którego czyta auto-aktualizator.
+# Auto-aktualizator czyta latest.yml z wydań publicznego repo (publikuje je workflow Release przez gh).
 # Kod zostaje w prywatnym nimoCreator/mailowo.
 publish:
   provider: github

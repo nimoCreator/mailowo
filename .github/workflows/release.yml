@@ -36,8 +36,24 @@ jobs:
       - run: npm run typecheck
       - run: npm run release-notes
       - run: npm run build
-      - name: Zbuduj i opublikuj w nimoCreator/mailowo-releases
-        run: npx electron-builder --win --publish always
+      - name: Zbuduj instalator
+        run: npx electron-builder --win --publish never
+      - name: Opublikuj w nimoCreator/mailowo-releases
+        shell: bash
         env:
-          # Fine-grained token z dostępem Contents: read and write tylko do nimoCreator/mailowo-releases
+          # Token z Contents: read and write do nimoCreator/mailowo-releases
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if gh release view "v$v" --repo nimoCreator/mailowo-releases >/dev/null 2>&1; then
+            echo "::error::Wersja v$v jest już wydana. Podbij version w package.json i dopisz ją do CHANGELOG.md."; exit 1
+          fi
+          ls -la dist
+          gh release create "v$v" \
+            --repo nimoCreator/mailowo-releases \
+            --target main \
+            --title "Mailowo $v" \
+            --notes-file release-notes.md \
+            "dist/Mailowo-Setup-$v.exe" \
+            "dist/Mailowo-Setup-$v.exe.blockmap" \
+            dist/latest.yml
