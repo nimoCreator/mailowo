@@ -273,10 +273,12 @@ export class AccountManager {
     const wc = view.webContents
     followGoogleLogin(wc, () => this.compat(a.id))
     wc.setWindowOpenHandler(({ url }) => this.handleOpen(a, url, wc))
+    // Nawigacja w samej zakładce (przekierowania logowania, SSO uczelni/firmy) zawsze zostaje w Mailowo.
+    // Na zewnątrz otwierają się tylko linki otwierane w nowym oknie (np. linki z treści maili).
     wc.on('will-navigate', (e, url) => {
-      if (!this.isInApp(a, url)) {
+      if (!/^https?:/i.test(url)) {
         e.preventDefault()
-        void shell.openExternal(url)
+        if (/^mailto:/i.test(url)) void shell.openExternal(url)
       }
     })
     wc.on('did-finish-load', () => {
@@ -299,7 +301,7 @@ export class AccountManager {
     try {
       const u = new URL(url)
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return false
-      const own = new URL(a.url).hostname
+      const own = siteOf(new URL(a.url).hostname)
       const hosts = [own, ...provider(a.provider).inAppHosts]
       return hosts.some((h) => u.hostname === h || u.hostname.endsWith('.' + h))
     } catch {
@@ -313,7 +315,7 @@ export class AccountManager {
 
   private handleOpen(a: Account, url: string, opener: WebContents): Electron.WindowOpenHandlerResponse {
     // Logowanie zawsze w samej zakładce: tam działają ustawienia sesji i wygląd przeglądarki.
-    if (/^https:\/\/(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com)\//.test(url)) {
+    if (/^https:\/\/accounts\.google\.com\//.test(url)) {
       void opener.loadURL(url)
       return { action: 'deny' }
     }
@@ -541,6 +543,15 @@ export class AccountManager {
       },
     ]).popup({ window: win })
   }
+}
+
+/** Domena „rejestrowa” w uproszczeniu (poczta.firma.pl -> firma.pl, x.co.uk -> x.co.uk). */
+function siteOf(host: string): string {
+  const parts = host.split('.')
+  if (parts.length <= 2 || /^\d+$/.test(parts[parts.length - 1])) return host
+  const two = parts.slice(-2).join('.')
+  if (/^(co|com|org|net|gov|edu|ac)\.[a-z]{2}$/.test(two) || /^(com|org|net|edu|gov)\.pl$/.test(two)) return parts.slice(-3).join('.')
+  return two
 }
 
 function normalizeUrl(url: string): string {

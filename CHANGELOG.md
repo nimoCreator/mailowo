@@ -2,6 +2,12 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.1.3] - 2026-12-15
+
+- Outlook i poczta przez WWW nie otwierają się już w zewnętrznej przeglądarce: przekierowania logowania (Microsoft, logowanie uczelni lub firmy, webmail hostingu) zostają w zakładce.
+- Okno „Wybierz passkey” nie wyskakuje samo na żadnej stronie (także przy logowaniu Microsoft). Passkey nadal można wybrać ręcznie.
+- Linki z treści maili dalej otwierają się w domyślnej przeglądarce.
+
 ## [0.1.2] - 2026-12-14
 
 - Logowanie do Google i Microsoftu otwiera się w samej zakładce zamiast w osobnym oknie.

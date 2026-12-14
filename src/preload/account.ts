@@ -3,6 +3,33 @@ import { contextBridge, ipcRenderer } from 'electron'
 
 const compat = process.argv.includes('--mailowo-compat=1')
 
+// Na każdej stronie: bez automatycznego okna „Wybierz passkey” Windowsa.
+// Strony (Google, Microsoft) proszą o passkey „w tle” (conditional mediation); w Chrome to cicha
+// podpowiedź, a w osadzonej przeglądarce Windows od razu pokazuje okno. Passkey dalej można wybrać ręcznie.
+try {
+  contextBridge.executeInMainWorld({
+    func: () => {
+      try {
+        const PKC = (globalThis as unknown as { PublicKeyCredential?: { isConditionalMediationAvailable?: () => Promise<boolean> } })
+          .PublicKeyCredential
+        if (PKC) PKC.isConditionalMediationAvailable = () => Promise.resolve(false)
+        const creds = navigator.credentials
+        if (creds?.get) {
+          const origGet = creds.get.bind(creds)
+          creds.get = (opts?: CredentialRequestOptions) =>
+            (opts as { mediation?: string } | undefined)?.mediation === 'conditional'
+              ? new Promise<Credential | null>(() => undefined)
+              : origGet(opts)
+        }
+      } catch {
+        /* ignore */
+      }
+    },
+  })
+} catch {
+  /* ignore */
+}
+
 // Strony logowania Google: spójny wygląd przeglądarki i bez natrętnego okna passkey.
 if (location.hostname === 'accounts.google.com') {
   try {
@@ -50,19 +77,6 @@ if (location.hostname === 'accounts.google.com') {
                 })
               }
             }
-          }
-          // Bez automatycznego okna „Wybierz passkey” Windowsa: logowanie hasłem pokazuje się od razu.
-          // Passkey dalej można wybrać ręcznie („Spróbuj innego sposobu”).
-          const PKC = (globalThis as unknown as { PublicKeyCredential?: { isConditionalMediationAvailable?: () => Promise<boolean> } })
-            .PublicKeyCredential
-          if (PKC) PKC.isConditionalMediationAvailable = () => Promise.resolve(false)
-          const creds = navigator.credentials
-          if (creds?.get) {
-            const origGet = creds.get.bind(creds)
-            creds.get = (opts?: CredentialRequestOptions) =>
-              (opts as { mediation?: string } | undefined)?.mediation === 'conditional'
-                ? new Promise<Credential | null>(() => undefined)
-                : origGet(opts)
           }
         } catch {
           /* ignore */
