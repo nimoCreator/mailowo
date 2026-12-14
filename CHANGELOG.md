@@ -2,6 +2,10 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.1.1] - 2026-12-14
+
+- Poprawka logowania do Google: Mailowo nie powinno już pokazywać komunikatu „This browser or app may not be secure”.
+
 ## [0.1.0] - 2026-12-14
 
 - Konta pocztowe w zakładkach: Gmail (dowolnie wiele kont), Outlook praca/szkoła, Outlook.com i dowolna poczta przez WWW.

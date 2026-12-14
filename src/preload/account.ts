@@ -1,5 +1,24 @@
 // Preload stron poczty: odczytuje liczbę nieprzeczytanych i awatar, nic więcej.
-import { ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
+
+// Na stronie logowania Google strona ma wyglądać jak Firefox: bez navigator.userAgentData
+// (Firefox go nie ma) i bez śladów automatyzacji.
+if (location.hostname === 'accounts.google.com') {
+  try {
+    contextBridge.executeInMainWorld({
+      func: () => {
+        try {
+          Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true })
+          Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true })
+        } catch {
+          /* ignore */
+        }
+      },
+    })
+  } catch {
+    /* starsze Electrony */
+  }
+}
 
 const arg = process.argv.find((a) => a.startsWith('--mailowo-provider='))
 const providerId = arg ? arg.split('=')[1] : 'custom'

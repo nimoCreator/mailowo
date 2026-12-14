@@ -17,6 +17,55 @@ export function chromeUserAgent(): string {
     .replace(/\s?Mailowo\/[\d.]+/i, '')
 }
 
+/**
+ * Google blokuje logowanie w osadzonych przeglądarkach („This browser or app may not be secure”).
+ * Na stronach logowania Google przedstawiamy się jako Firefox (bez nagłówków Client Hints,
+ * których Firefox nie wysyła), tak jak robią to inne aplikacje tego typu.
+ */
+export const FIREFOX_UA =
+  process.platform === 'darwin'
+    ? 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0'
+    : process.platform === 'linux'
+      ? 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0'
+      : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0'
+
+export function isGoogleLogin(url: string): boolean {
+  try {
+    return new URL(url).hostname === 'accounts.google.com'
+  } catch {
+    return false
+  }
+}
+
+const preparedSessions = new WeakSet<Session>()
+
+function prepareSession(ses: Session): void {
+  if (preparedSessions.has(ses)) return
+  preparedSessions.add(ses)
+  ses.setUserAgent(chromeUserAgent())
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (details, callback) => {
+    const headers = { ...details.requestHeaders }
+    for (const key of Object.keys(headers)) {
+      const k = key.toLowerCase()
+      if (k === 'user-agent') headers[key] = FIREFOX_UA
+      else if (k.startsWith('sec-ch-ua')) delete headers[key]
+    }
+    callback({ requestHeaders: headers })
+  })
+}
+
+/** navigator.userAgent strony też musi pasować do nagłówka. */
+export function followGoogleLogin(wc: WebContents): void {
+  const apply = (url: string): void => {
+    const ua = isGoogleLogin(url) ? FIREFOX_UA : chromeUserAgent()
+    if (wc.getUserAgent() !== ua) wc.setUserAgent(ua)
+  }
+  wc.on('did-start-navigation', (details) => {
+    if (details.isMainFrame) apply(details.url)
+  })
+  wc.on('did-create-window', (child) => followGoogleLogin(child.webContents))
+}
+
 function partitionFor(id: string): string {
   return `persist:account-${id}`
 }
@@ -209,6 +258,7 @@ export class AccountManager {
     view.setBackgroundColor('#ffffff')
     view.setVisible(false)
     const wc = view.webContents
+    followGoogleLogin(wc)
     wc.setWindowOpenHandler(({ url }) => this.handleOpen(a, url))
     wc.on('will-navigate', (e, url) => {
       if (!this.isInApp(a, url)) {
@@ -228,7 +278,7 @@ export class AccountManager {
 
   private sessionFor(id: string): Session {
     const ses = session.fromPartition(partitionFor(id))
-    ses.setUserAgent(chromeUserAgent())
+    prepareSession(ses)
     return ses
   }
 
@@ -253,7 +303,13 @@ export class AccountManager {
           width: 1000,
           height: 760,
           autoHideMenuBar: true,
-          webPreferences: { session: this.sessionFor(a.id), contextIsolation: true, sandbox: true },
+          webPreferences: {
+            session: this.sessionFor(a.id),
+            preload: join(__dirname, '../preload/account.js'),
+            additionalArguments: [`--mailowo-provider=${a.provider}`],
+            contextIsolation: true,
+            sandbox: true,
+          },
         },
       }
     }
