@@ -1,23 +1,49 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import { initUpdater } from './updater'
 import { readState, writeState } from './state'
 import { installCrashGuards, log } from './log'
-import type { AppInfo } from '../shared/types'
+import { AccountManager, chromeUserAgent } from './accounts'
+import { TrayController } from './tray'
+import type { AccountInput, AppInfo, Settings } from '../shared/types'
 
 installCrashGuards()
 
 let mainWindow: BrowserWindow | null = null
+let accounts: AccountManager
+let tray: TrayController | null = null
+let quitting = false
+const startHidden = process.argv.includes('--hidden')
+
+function resolvedTheme(): 'dark' | 'light' {
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+}
+
+function pushState(): void {
+  mainWindow?.webContents.send('state', accounts.state(resolvedTheme()))
+  tray?.refresh()
+}
+
+function showWindow(): void {
+  if (!mainWindow) createWindow()
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
 
 function createWindow(): void {
+  const saved = accounts.data.window
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    width: saved.width,
+    height: saved.height,
+    x: saved.x,
+    y: saved.y,
     minWidth: 800,
     minHeight: 500,
     show: false,
     title: 'Mailowo',
-    backgroundColor: '#17181b',
+    backgroundColor: resolvedTheme() === 'dark' ? '#17181b' : '#f4f5f7',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -26,60 +52,158 @@ function createWindow(): void {
       nodeIntegration: false,
     },
   })
+  if (saved.maximized) mainWindow.maximize()
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.once('ready-to-show', () => {
+    if (!startHidden) mainWindow?.show()
+  })
+
+  const rememberBounds = (): void => {
+    if (!mainWindow || mainWindow.isMinimized()) return
+    const maximized = mainWindow.isMaximized()
+    const b = maximized ? accounts.data.window : mainWindow.getNormalBounds()
+    accounts.data.window = { width: b.width, height: b.height, x: b.x, y: b.y, maximized }
+    accounts.persist()
+  }
+  mainWindow.on('resize', () => {
+    accounts.layout()
+    rememberBounds()
+  })
+  mainWindow.on('move', rememberBounds)
+  mainWindow.on('maximize', () => accounts.layout())
+  mainWindow.on('unmaximize', () => accounts.layout())
+
+  mainWindow.on('close', (e) => {
+    if (!quitting && accounts.settings.closeToTray) {
+      e.preventDefault()
+      mainWindow?.hide()
+    }
+  })
   mainWindow.on('closed', () => {
     mainWindow = null
   })
 
-  // Linki zawsze w domyślnej przeglądarce.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') || url.startsWith('http://')) shell.openExternal(url)
+    if (url.startsWith('https://') || url.startsWith('http://')) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    accounts.select(accounts.data.activeId)
+  })
+
   const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (!app.isPackaged && devUrl) {
-    mainWindow.loadURL(devUrl)
-  } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  if (!app.isPackaged && devUrl) void mainWindow.loadURL(devUrl)
+  else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+function applySettings(s: Settings): void {
+  nativeTheme.themeSource = s.theme
+  if (app.isPackaged) {
+    app.setLoginItemSettings({ openAtLogin: s.autostart, args: ['--hidden'] })
   }
+}
+
+function updateSettings(patch: Partial<Settings>): void {
+  const s = { ...accounts.data.settings, ...patch }
+  s.sleepAfterMin = Math.max(0, Math.min(240, Number(s.sleepAfterMin) || 0))
+  s.checkEveryMin = Math.max(1, Math.min(60, Number(s.checkEveryMin) || 5))
+  accounts.data.settings = s
+  applySettings(s)
+  accounts.persist()
+  restartChecks()
+  pushState()
+}
+
+let checkTimer: NodeJS.Timeout | null = null
+function restartChecks(): void {
+  if (checkTimer) clearInterval(checkTimer)
+  checkTimer = setInterval(() => void accounts.checkSleeping(), accounts.settings.checkEveryMin * 60_000)
+}
+
+function registerIpc(): void {
+  ipcMain.handle('app:info', (): AppInfo => ({
+    version: app.getVersion(),
+    lastSeenVersion: readState().lastSeenVersion,
+    isPackaged: app.isPackaged,
+  }))
+  ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
+  ipcMain.handle('app:markVersionSeen', (_e, version: string) => writeState({ lastSeenVersion: String(version) }))
+
+  ipcMain.handle('state:get', () => accounts.state(resolvedTheme()))
+  ipcMain.handle('accounts:add', (_e, input: AccountInput) => accounts.add(input))
+  ipcMain.handle('accounts:update', (_e, id: string, patch: Partial<AccountInput>) => accounts.update(id, patch))
+  ipcMain.handle('accounts:remove', (_e, id: string) => accounts.remove(id))
+  ipcMain.handle('accounts:reorder', (_e, ids: string[]) => accounts.reorder(ids))
+  ipcMain.handle('accounts:select', (_e, id: string | null) => accounts.select(id))
+  ipcMain.handle('accounts:menu', (_e, id: string) =>
+    accounts.showMenu(id, (editId) => mainWindow?.webContents.send('ui:editAccount', editId)),
+  )
+  ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => updateSettings(patch))
+  ipcMain.handle('ui:overlay', (_e, open: boolean) => accounts.setOverlay(Boolean(open)))
+  ipcMain.handle('ui:badge', (_e, total: number, overlayPng: string | null, trayPng: string) => {
+    if (process.platform === 'win32' && mainWindow) {
+      if (total > 0 && overlayPng) {
+        mainWindow.setOverlayIcon(nativeImage.createFromDataURL(overlayPng), `${total} nieprzeczytanych`)
+      } else {
+        mainWindow.setOverlayIcon(null, '')
+      }
+    }
+    if (process.platform === 'darwin') app.setBadgeCount(total)
+    tray?.setImage(total > 0 ? trayPng : null)
+  })
+
+  // Z preloadu stron poczty.
+  ipcMain.on('account:unread', (e, count: number) => {
+    if (Number.isFinite(count) && count >= 0) accounts.handleUnread(e.sender, Math.floor(count))
+  })
+  ipcMain.on('account:avatar', (e, url: string) => {
+    if (typeof url === 'string' && url.startsWith('https://')) accounts.handleAvatar(e.sender, url)
+  })
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
-  })
+  app.on('second-instance', () => showWindow())
 
   app.whenReady().then(() => {
     app.setAppUserModelId('pl.nimo.mailowo')
-    nativeTheme.themeSource = 'dark'
-    log.info(`Mailowo ${app.getVersion()} start`)
+    app.userAgentFallback = chromeUserAgent()
+    log.info(`Mailowo ${app.getVersion()} start${startHidden ? ' (w tle)' : ''}`)
 
-    ipcMain.handle('app:info', (): AppInfo => ({
-      version: app.getVersion(),
-      lastSeenVersion: readState().lastSeenVersion,
-      isPackaged: app.isPackaged,
-    }))
-    ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
-    ipcMain.handle('app:markVersionSeen', (_e, version: string) => {
-      writeState({ lastSeenVersion: String(version) })
-    })
+    accounts = new AccountManager(() => mainWindow)
+    accounts.setChangeListener(pushState)
+    accounts.setSettingsListener(updateSettings)
+    applySettings(accounts.settings)
+    nativeTheme.on('updated', pushState)
 
+    registerIpc()
     createWindow()
+    tray = new TrayController(accounts, {
+      show: showWindow,
+      toggle: () => (mainWindow?.isVisible() && mainWindow.isFocused() ? mainWindow.hide() : showWindow()),
+      quit: () => {
+        quitting = true
+        app.quit()
+      },
+      select: (id) => {
+        showWindow()
+        accounts.select(id)
+      },
+    })
     initUpdater(() => mainWindow)
 
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
-    })
+    setInterval(() => accounts.sweep(), 60_000)
+    restartChecks()
+    setTimeout(() => void accounts.checkSleeping(), 3_000)
   })
 
+  app.on('before-quit', () => {
+    quitting = true
+    accounts?.persist(true)
+  })
   app.on('window-all-closed', () => {
-    app.quit()
+    if (quitting || !accounts?.settings.closeToTray) app.quit()
   })
 }

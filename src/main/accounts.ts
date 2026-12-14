@@ -1,0 +1,455 @@
+import { app, BrowserWindow, Menu, dialog, Notification, WebContentsView, session, shell, type Session, type WebContents } from 'electron'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { Account, AccountInput, AccountStatus, Settings, UiState } from '../shared/types'
+import { provider } from '../shared/providers'
+import { load, save, saveNow, type Persisted } from './store'
+import { log } from './log'
+
+export const SIDEBAR_WIDTH = 76
+const PEEK_TIMEOUT_MS = 45_000
+
+/** Zwykły Chrome bez znaczników Electron/Mailowo, żeby Google i Microsoft nie blokowały logowania. */
+export function chromeUserAgent(): string {
+  return app.userAgentFallback
+    .replace(/\s?Electron\/[\d.]+/i, '')
+    .replace(/\s?mailowo\/[\d.]+/i, '')
+    .replace(/\s?Mailowo\/[\d.]+/i, '')
+}
+
+function partitionFor(id: string): string {
+  return `persist:account-${id}`
+}
+
+interface Live {
+  view: WebContentsView
+  lastActive: number
+}
+
+export class AccountManager {
+  data: Persisted
+  private live = new Map<string, Live>()
+  private unread = new Map<string, number | null>()
+  private status = new Map<string, AccountStatus>()
+  private notifiedBaseline = new Set<string>()
+  private overlay = false
+  private peeking = false
+  private onChange: () => void = () => undefined
+
+  constructor(private getWindow: () => BrowserWindow | null) {
+    this.data = load()
+    if (this.data.activeId && !this.data.accounts.some((a) => a.id === this.data.activeId)) this.data.activeId = null
+    if (!this.data.activeId && this.data.accounts.length) this.data.activeId = this.data.accounts[0].id
+    for (const a of this.data.accounts) {
+      this.status.set(a.id, 'asleep')
+      this.unread.set(a.id, null)
+    }
+  }
+
+  setChangeListener(fn: () => void): void {
+    this.onChange = fn
+  }
+
+  get settings(): Settings {
+    return this.data.settings
+  }
+
+  state(resolvedTheme: 'dark' | 'light'): UiState {
+    return {
+      accounts: this.data.accounts,
+      settings: this.data.settings,
+      activeId: this.data.activeId,
+      unread: Object.fromEntries(this.data.accounts.map((a) => [a.id, this.unread.get(a.id) ?? null])),
+      status: Object.fromEntries(this.data.accounts.map((a) => [a.id, this.status.get(a.id) ?? 'asleep'])),
+      resolvedTheme,
+    }
+  }
+
+  total(): number {
+    let sum = 0
+    for (const a of this.data.accounts) sum += this.unread.get(a.id) ?? 0
+    return sum
+  }
+
+  persist(now = false): void {
+    if (now) saveNow(this.data)
+    else save(this.data)
+  }
+
+  private changed(): void {
+    this.persist()
+    this.onChange()
+  }
+
+  // ---------- konta ----------
+
+  add(input: AccountInput): void {
+    const p = provider(input.provider)
+    const account: Account = {
+      id: randomUUID(),
+      provider: input.provider,
+      name: input.name.trim() || p.label,
+      url: normalizeUrl(input.url || p.url),
+      color: input.color || p.color,
+      icon: input.icon ?? null,
+      avatar: null,
+      notify: input.notify ?? true,
+    }
+    this.data.accounts.push(account)
+    this.status.set(account.id, 'asleep')
+    this.unread.set(account.id, null)
+    this.select(account.id)
+    this.changed()
+  }
+
+  update(id: string, patch: Partial<AccountInput>): void {
+    const a = this.find(id)
+    if (!a) return
+    const urlChanged = patch.url !== undefined && normalizeUrl(patch.url) !== a.url
+    Object.assign(a, {
+      ...patch,
+      name: patch.name !== undefined ? patch.name.trim() || a.name : a.name,
+      url: patch.url !== undefined ? normalizeUrl(patch.url) : a.url,
+    })
+    if (urlChanged && this.live.has(id)) this.live.get(id)!.view.webContents.loadURL(a.url)
+    this.changed()
+  }
+
+  async remove(id: string): Promise<void> {
+    this.destroyView(id)
+    this.data.accounts = this.data.accounts.filter((a) => a.id !== id)
+    this.unread.delete(id)
+    this.status.delete(id)
+    if (this.data.activeId === id) this.data.activeId = this.data.accounts[0]?.id ?? null
+    if (this.data.activeId) this.select(this.data.activeId)
+    this.changed()
+    // Usuń cookies i dane logowania tego konta.
+    try {
+      await session.fromPartition(partitionFor(id)).clearStorageData()
+    } catch (err) {
+      log.warn('clearStorageData failed', err)
+    }
+  }
+
+  reorder(ids: string[]): void {
+    const byId = new Map(this.data.accounts.map((a) => [a.id, a]))
+    const next = ids.map((id) => byId.get(id)).filter((a): a is Account => !!a)
+    for (const a of this.data.accounts) if (!next.includes(a)) next.push(a)
+    this.data.accounts = next
+    this.changed()
+  }
+
+  find(id: string): Account | undefined {
+    return this.data.accounts.find((a) => a.id === id)
+  }
+
+  select(id: string | null): void {
+    this.data.activeId = id && this.find(id) ? id : null
+    if (this.data.activeId) {
+      const live = this.ensureView(this.data.activeId)
+      live.lastActive = Date.now()
+    }
+    this.layout()
+    this.changed()
+  }
+
+  reload(id: string): void {
+    const live = this.live.get(id)
+    const a = this.find(id)
+    if (live && a) live.view.webContents.loadURL(a.url)
+  }
+
+  sleep(id: string): void {
+    if (id === this.data.activeId) return
+    this.destroyView(id)
+    this.onChange()
+  }
+
+  private settingsListener: (patch: Partial<Settings>) => void = () => undefined
+  setSettingsListener(fn: (patch: Partial<Settings>) => void): void {
+    this.settingsListener = fn
+  }
+  updateSettingsFromTray(patch: Partial<Settings>): void {
+    this.settingsListener(patch)
+  }
+
+  setOverlay(open: boolean): void {
+    this.overlay = open
+    this.layout()
+  }
+
+  // ---------- widoki ----------
+
+  private ensureView(id: string): Live {
+    let live = this.live.get(id)
+    if (live) return live
+    const a = this.find(id)!
+    const view = this.createView(a)
+    live = { view, lastActive: Date.now() }
+    this.live.set(id, live)
+    this.getWindow()?.contentView.addChildView(view)
+    this.status.set(id, 'loading')
+    view.webContents.loadURL(a.url).catch((err) => log.warn('loadURL', a.name, err))
+    return live
+  }
+
+  private createView(a: Account): WebContentsView {
+    const ses = this.sessionFor(a.id)
+    const view = new WebContentsView({
+      webPreferences: {
+        session: ses,
+        preload: join(__dirname, '../preload/account.js'),
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        spellcheck: true,
+        additionalArguments: [`--mailowo-provider=${a.provider}`],
+      },
+    })
+    view.setBackgroundColor('#ffffff')
+    view.setVisible(false)
+    const wc = view.webContents
+    wc.setWindowOpenHandler(({ url }) => this.handleOpen(a, url))
+    wc.on('will-navigate', (e, url) => {
+      if (!this.isInApp(a, url)) {
+        e.preventDefault()
+        void shell.openExternal(url)
+      }
+    })
+    wc.on('did-finish-load', () => {
+      if (this.status.get(a.id) === 'loading') {
+        this.status.set(a.id, 'awake')
+        this.onChange()
+      }
+    })
+    wc.on('render-process-gone', (_e, details) => log.warn('account view gone', a.name, details.reason))
+    return view
+  }
+
+  private sessionFor(id: string): Session {
+    const ses = session.fromPartition(partitionFor(id))
+    ses.setUserAgent(chromeUserAgent())
+    return ses
+  }
+
+  private isInApp(a: Account, url: string): boolean {
+    try {
+      const u = new URL(url)
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return false
+      const own = new URL(a.url).hostname
+      const hosts = [own, ...provider(a.provider).inAppHosts]
+      return hosts.some((h) => u.hostname === h || u.hostname.endsWith('.' + h))
+    } catch {
+      return false
+    }
+  }
+
+  private handleOpen(a: Account, url: string): Electron.WindowOpenHandlerResponse {
+    if (url === 'about:blank' || this.isInApp(a, url)) {
+      // Okna logowania i podglądu wiadomości w tej samej sesji konta.
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 1000,
+          height: 760,
+          autoHideMenuBar: true,
+          webPreferences: { session: this.sessionFor(a.id), contextIsolation: true, sandbox: true },
+        },
+      }
+    }
+    void shell.openExternal(url)
+    return { action: 'deny' }
+  }
+
+  private destroyView(id: string): void {
+    const live = this.live.get(id)
+    if (!live) return
+    this.live.delete(id)
+    try {
+      this.getWindow()?.contentView.removeChildView(live.view)
+    } catch {
+      // okno mogło już zniknąć
+    }
+    live.view.webContents.close()
+    this.status.set(id, 'asleep')
+  }
+
+  layout(): void {
+    const win = this.getWindow()
+    if (!win) return
+    const [w, h] = win.getContentSize()
+    for (const [id, live] of this.live) {
+      const visible = id === this.data.activeId && !this.overlay
+      live.view.setBounds({ x: SIDEBAR_WIDTH, y: 0, width: Math.max(0, w - SIDEBAR_WIDTH), height: h })
+      live.view.setVisible(visible)
+      if (visible) live.lastActive = Date.now()
+    }
+  }
+
+  // ---------- liczniki ----------
+
+  /** Zdarzenie z preloadu strony poczty. */
+  handleUnread(sender: WebContents, count: number): void {
+    const id = this.idForContents(sender)
+    if (id) this.setUnread(id, count)
+  }
+
+  handleAvatar(sender: WebContents, url: string): void {
+    const id = this.idForContents(sender)
+    const a = id ? this.find(id) : undefined
+    if (a && a.avatar !== url) {
+      a.avatar = url
+      this.changed()
+    }
+  }
+
+  private idForContents(wc: WebContents): string | null {
+    for (const [id, live] of this.live) if (live.view.webContents.id === wc.id) return id
+    for (const [id, wcId] of this.peekContents) if (wcId === wc.id) return id
+    return null
+  }
+
+  private setUnread(id: string, count: number): void {
+    const prev = this.unread.get(id)
+    if (prev === count) return
+    this.unread.set(id, count)
+    const a = this.find(id)
+    // Powiadamiaj tylko o wzroście po pierwszym znanym odczycie.
+    if (a && this.notifiedBaseline.has(id) && prev != null && count > prev) this.notify(a, count - prev, count)
+    this.notifiedBaseline.add(id)
+    this.onChange()
+  }
+
+  private notify(a: Account, added: number, total: number): void {
+    if (!this.data.settings.notifications || !a.notify || !Notification.isSupported()) return
+    const n = new Notification({
+      title: a.name,
+      body: added === 1 ? `Nowa wiadomość (nieprzeczytane: ${total})` : `Nowe wiadomości: ${added} (nieprzeczytane: ${total})`,
+      silent: false,
+    })
+    n.on('click', () => {
+      const win = this.getWindow()
+      if (win) {
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+      }
+      this.select(a.id)
+    })
+    n.show()
+  }
+
+  // ---------- usypianie i ciche sprawdzanie ----------
+
+  private peekContents = new Map<string, number>()
+
+  /** Co minutę: usypia zakładki nieużywane dłużej niż ustawiony czas. */
+  sweep(): void {
+    const after = this.data.settings.sleepAfterMin
+    if (!after) return
+    const now = Date.now()
+    for (const [id, live] of [...this.live]) {
+      if (id === this.data.activeId) continue
+      if (now - live.lastActive > after * 60_000) {
+        log.info('sleep', this.find(id)?.name)
+        this.destroyView(id)
+        this.onChange()
+      }
+    }
+  }
+
+  /** Sprawdza uśpione konta, po kolei. */
+  async checkSleeping(): Promise<void> {
+    if (this.peeking) return
+    this.peeking = true
+    try {
+      for (const a of [...this.data.accounts]) {
+        if (this.live.has(a.id) || !this.find(a.id)) continue
+        try {
+          if (a.provider === 'gmail') await this.checkGmailFeed(a)
+          else await this.peek(a)
+        } catch (err) {
+          log.warn('check failed', a.name, err)
+        }
+      }
+    } finally {
+      this.peeking = false
+    }
+  }
+
+  private async checkGmailFeed(a: Account): Promise<void> {
+    const base = a.url.match(/^https:\/\/mail\.google\.com\/mail\/u\/\d+\//)?.[0] ?? 'https://mail.google.com/mail/u/0/'
+    const res = await this.sessionFor(a.id).fetch(base + 'feed/atom', { cache: 'no-store' })
+    if (!res.ok) throw new Error(`feed ${res.status}`)
+    const text = await res.text()
+    const m = text.match(/<fullcount>(\d+)<\/fullcount>/)
+    if (m) this.setUnread(a.id, Number(m[1]))
+  }
+
+  /** Ładuje stronę w niewidocznym widoku, czeka na licznik i go zamyka. */
+  private peek(a: Account): Promise<void> {
+    return new Promise((resolve) => {
+      const view = this.createView(a)
+      const wc = view.webContents
+      this.peekContents.set(a.id, wc.id)
+      let done = false
+      const finish = (): void => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        clearInterval(poll)
+        this.peekContents.delete(a.id)
+        if (!wc.isDestroyed()) wc.close()
+        resolve()
+      }
+      const before = this.unread.get(a.id)
+      const started = Date.now()
+      // Licznik przychodzi przez handleUnread; kończymy, gdy się pojawi lub po czasie.
+      const poll = setInterval(() => {
+        if (this.unread.get(a.id) !== before || (Date.now() - started > 15_000 && this.unread.get(a.id) != null)) finish()
+      }, 1000)
+      const timer = setTimeout(finish, PEEK_TIMEOUT_MS)
+      wc.loadURL(a.url).catch(() => finish())
+    })
+  }
+
+  // ---------- menu kontekstowe ----------
+
+  showMenu(id: string, onEdit: (id: string) => void): void {
+    const a = this.find(id)
+    const win = this.getWindow()
+    if (!a || !win) return
+    Menu.buildFromTemplate([
+      { label: 'Edytuj konto…', click: () => onEdit(id) },
+      { label: 'Przeładuj', enabled: this.live.has(id), click: () => this.reload(id) },
+      { label: 'Uśpij', enabled: this.live.has(id) && id !== this.data.activeId, click: () => this.sleep(id) },
+      { type: 'separator' },
+      {
+        label: a.notify ? 'Wycisz powiadomienia z tego konta' : 'Włącz powiadomienia z tego konta',
+        click: () => this.update(id, { notify: !a.notify }),
+      },
+      { type: 'separator' },
+      {
+        label: 'Usuń konto…',
+        click: async () => {
+          const r = await dialog.showMessageBox(win, {
+            type: 'warning',
+            buttons: ['Usuń', 'Anuluj'],
+            defaultId: 1,
+            cancelId: 1,
+            title: 'Usuń konto',
+            message: `Usunąć konto „${a.name}”?`,
+            detail: 'Zakładka zniknie, a Mailowo wyloguje się z tego konta. Twoja poczta na serwerze zostaje bez zmian.',
+          })
+          if (r.response === 0) await this.remove(id)
+        },
+      },
+    ]).popup({ window: win })
+  }
+}
+
+function normalizeUrl(url: string): string {
+  const t = url.trim()
+  if (!t) return t
+  return /^https?:\/\//i.test(t) ? t : `https://${t}`
+}

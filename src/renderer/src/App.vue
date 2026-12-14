@@ -1,195 +1,173 @@
 <template>
   <div class="layout">
-    <nav class="sidebar" aria-label="Konta">
-      <div class="logo" title="Mailowo">M</div>
-      <button class="add" title="Dodawanie kont pojawi się w wersji 0.1" disabled>+</button>
-    </nav>
+    <Sidebar
+      :accounts="state.accounts"
+      :active-id="state.activeId"
+      :unread="state.unread"
+      :status="state.status"
+      @select="select"
+      @menu="(id) => window.mailowo.showAccountMenu(id)"
+      @add="dialog = { kind: 'account', account: null }"
+      @settings="dialog = { kind: 'settings' }"
+      @reorder="(ids) => window.mailowo.reorderAccounts(ids)"
+    />
 
     <main class="content">
-      <section class="panel">
-        <h1>Mailowo <span class="version">v{{ info?.version }}</span></h1>
-        <p class="muted">
-          Wszystkie skrzynki pocztowe w jednym oknie. Dodawanie kont pojawi się w kolejnej wersji.
-        </p>
-
-        <div class="update">
-          <span>{{ updateText }}</span>
-          <button v-if="update.state === 'ready'" class="primary" @click="install">Uruchom ponownie</button>
-          <button v-else-if="update.state !== 'dev'" :disabled="busy" @click="check">Sprawdź aktualizacje</button>
-        </div>
-
-        <div class="links">
-          <button class="link" @click="showWhatsNew = true">Co nowego?</button>
-          <button class="link muted-link" @click="openLogs">Pokaż dziennik błędów</button>
-        </div>
+      <section v-if="state.accounts.length === 0" class="welcome">
+        <div class="logo">M</div>
+        <h1>Witaj w Mailowo</h1>
+        <p>Wszystkie skrzynki pocztowe w jednym oknie. Dodaj pierwsze konto: Gmail, Outlook albo dowolną pocztę przez WWW.</p>
+        <button class="btn primary big" @click="dialog = { kind: 'account', account: null }">Dodaj konto</button>
+      </section>
+      <section v-else-if="active" class="placeholder">
+        <AccountAvatar :account="active" :size="56" />
+        <p>{{ state.status[active.id] === 'loading' ? `Wczytywanie: ${active.name}…` : active.name }}</p>
       </section>
     </main>
 
-    <WhatsNew v-if="showWhatsNew" :entries="changelog" @close="closeWhatsNew" />
+    <AccountDialog
+      v-if="dialog?.kind === 'account'"
+      :account="dialog.account"
+      @close="dialog = null"
+      @save="saveAccount"
+    />
+    <SettingsDialog
+      v-if="dialog?.kind === 'settings'"
+      :settings="state.settings"
+      @close="dialog = null"
+      @whats-new="dialog = { kind: 'whatsNew' }"
+    />
+    <WhatsNew v-if="dialog?.kind === 'whatsNew'" :entries="changelog" @close="closeWhatsNew" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import Sidebar from '@/components/Sidebar.vue'
+import AccountAvatar from '@/components/AccountAvatar.vue'
+import AccountDialog from '@/components/AccountDialog.vue'
+import SettingsDialog from '@/components/SettingsDialog.vue'
 import WhatsNew from '@/components/WhatsNew.vue'
 import { changelog } from '@/changelog'
-import type { AppInfo, UpdateStatus } from '@root/src/shared/types'
+import { overlayImage, trayImage } from '@/badge'
+import { DEFAULT_SETTINGS } from '@root/src/shared/defaults'
+import type { Account, AccountInput, AppInfo, UiState } from '@root/src/shared/types'
 
-const info = ref<AppInfo | null>(null)
-const update = ref<UpdateStatus>({ state: 'idle' })
-const showWhatsNew = ref(false)
-let unsubscribe: (() => void) | null = null
+type Dialog = { kind: 'account'; account: Account | null } | { kind: 'settings' } | { kind: 'whatsNew' } | null
 
-const busy = computed(() => update.value.state === 'checking' || update.value.state === 'downloading')
-
-const updateText = computed(() => {
-  const s = update.value
-  switch (s.state) {
-    case 'dev':
-      return 'Tryb deweloperski: aktualizacje są wyłączone.'
-    case 'checking':
-      return 'Sprawdzam aktualizacje…'
-    case 'latest':
-      return 'Masz najnowszą wersję.'
-    case 'downloading':
-      return `Pobieram wersję ${s.version ?? ''}${s.percent ? ` (${Math.round(s.percent)}%)` : ''}…`
-    case 'ready':
-      return `Wersja ${s.version} jest gotowa do instalacji.`
-    case 'error':
-      return s.message
-    default:
-      return ''
-  }
+const window = globalThis.window
+const state = reactive<UiState>({
+  accounts: [],
+  settings: DEFAULT_SETTINGS,
+  activeId: null,
+  unread: {},
+  status: {},
+  resolvedTheme: 'dark',
 })
+const dialog = ref<Dialog>(null)
+const info = ref<AppInfo | null>(null)
+const offs: Array<() => void> = []
 
-async function check(): Promise<void> {
-  await window.mailowo.checkForUpdates()
+const active = computed(() => state.accounts.find((a) => a.id === state.activeId) ?? null)
+const total = computed(() => Object.values(state.unread).reduce<number>((s, n) => s + (n ?? 0), 0))
+
+function apply(s: UiState): void {
+  Object.assign(state, s)
+  document.documentElement.dataset.theme = s.resolvedTheme
 }
 
-async function openLogs(): Promise<void> {
-  await window.mailowo.openLogs()
+function select(id: string): void {
+  void window.mailowo.selectAccount(id)
 }
 
-async function install(): Promise<void> {
-  await window.mailowo.installUpdate()
+async function saveAccount(input: AccountInput): Promise<void> {
+  const d = dialog.value
+  dialog.value = null
+  if (d?.kind === 'account' && d.account) await window.mailowo.updateAccount(d.account.id, input)
+  else await window.mailowo.addAccount(input)
 }
 
 async function closeWhatsNew(): Promise<void> {
-  showWhatsNew.value = false
+  dialog.value = null
   if (info.value) await window.mailowo.markVersionSeen(info.value.version)
 }
 
-onMounted(async () => {
-  unsubscribe = window.mailowo.onUpdateStatus((s) => (update.value = s))
-  info.value = await window.mailowo.getInfo()
-  // „Co nowego” tylko po aktualizacji. Przy pierwszym uruchomieniu po prostu zapamiętaj wersję.
-  if (info.value.lastSeenVersion === null) await window.mailowo.markVersionSeen(info.value.version)
-  else if (info.value.lastSeenVersion !== info.value.version) showWhatsNew.value = true
+// Gdy otwarte jest okno dialogowe, strony poczty trzeba schować (inaczej by je przykryły).
+watch(dialog, (d) => void window.mailowo.setOverlay(d !== null))
+
+// Bąbelek na pasku zadań i ikona w zasobniku.
+let lastBadge = -1
+watch(total, async (n) => {
+  if (n === lastBadge) return
+  lastBadge = n
+  await window.mailowo.setBadge(n, n > 0 ? overlayImage(n) : null, await trayImage(n))
+  document.title = n > 0 ? `(${n}) Mailowo` : 'Mailowo'
 })
 
-onUnmounted(() => unsubscribe?.())
+onMounted(async () => {
+  offs.push(window.mailowo.onState(apply))
+  offs.push(
+    window.mailowo.onEditAccount((id) => {
+      const a = state.accounts.find((x) => x.id === id)
+      if (a) dialog.value = { kind: 'account', account: a }
+    }),
+  )
+  apply(await window.mailowo.getState())
+  info.value = await window.mailowo.getInfo()
+  if (info.value.lastSeenVersion === null) await window.mailowo.markVersionSeen(info.value.version)
+  else if (info.value.lastSeenVersion !== info.value.version) dialog.value = { kind: 'whatsNew' }
+})
+
+onUnmounted(() => offs.forEach((off) => off()))
 </script>
 
 <style scoped>
 .layout {
   display: grid;
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 76px 1fr;
   height: 100%;
 }
-.sidebar {
-  background: var(--bg-sidebar);
-  border-right: 1px solid var(--panel-border);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--unit-m);
-  padding: var(--unit-m) 0;
+.content {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: var(--unit-l);
+  overflow: hidden;
 }
-.logo {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+.welcome {
+  max-width: 440px;
+  text-align: center;
+}
+.welcome .logo {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto var(--unit-m);
+  border-radius: 18px;
   display: grid;
   place-items: center;
   background: var(--accent);
   color: var(--accent-text);
   font-weight: 700;
-  font-size: 20px;
+  font-size: 30px;
 }
-.add {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  border: 1px dashed var(--panel-border);
-  background: none;
-  color: var(--text-muted);
-  font-size: 22px;
-}
-.content {
-  display: grid;
-  place-items: center;
-  padding: var(--unit-l);
-}
-.panel {
-  width: min(520px, 100%);
-  background: var(--panel);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--radius);
-  padding: var(--unit-l);
-}
-h1 {
+.welcome h1 {
   margin: 0 0 var(--unit-s);
   font-size: 22px;
 }
-.version {
-  color: var(--text-muted);
-  font-weight: 400;
-  font-size: 15px;
-}
-.muted {
+.welcome p {
   color: var(--text-muted);
   line-height: 1.5;
+  margin: 0 0 var(--unit-l);
 }
-.update {
+.big {
+  padding: 10px 24px;
+  font-size: 15px;
+}
+.placeholder {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--unit-m);
-  margin: var(--unit-l) 0 var(--unit-m);
-  padding: var(--unit-m);
-  border-radius: var(--radius);
-  border: 1px solid var(--panel-border);
-}
-.update button {
-  padding: 6px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--panel-border);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.update button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-}
-.update button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.links {
-  display: flex;
-  gap: var(--unit-l);
-}
-.muted-link {
-  color: var(--text-muted) !important;
-}
-.link {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--accent);
-  cursor: pointer;
+  gap: var(--unit-s);
+  color: var(--text-muted);
 }
 </style>

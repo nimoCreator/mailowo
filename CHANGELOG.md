@@ -2,6 +2,19 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.1.0] - 2026-12-14
+
+- Konta pocztowe w zakładkach: Gmail (dowolnie wiele kont), Outlook praca/szkoła, Outlook.com i dowolna poczta przez WWW.
+- Każde konto ma osobną sesję: logujesz się raz, a Mailowo pamięta logowanie po restarcie.
+- Liczniki nieprzeczytanych na zakładkach, suma na ikonie na pasku zadań i w zasobniku.
+- Ikonka konta: inicjały w wybranym kolorze, awatar konta Gmail albo własny obrazek.
+- Zmiana kolejności zakładek przeciąganiem, menu pod prawym przyciskiem (edycja, przeładowanie, uśpienie, usunięcie).
+- Usypianie nieużywanych zakładek i ciche sprawdzanie nowych maili w tle.
+- Powiadomienia Windows o nowych wiadomościach (globalnie i dla każdego konta).
+- Ikonka w zasobniku z listą kont, chowanie okna do zasobnika i autostart z Windowsem.
+- Ustawienia: motyw ciemny, jasny albo systemowy.
+- Linki z maili otwierają się w domyślnej przeglądarce.
+
 ## [0.0.3] - 2026-12-14
 
 - Sprawdzanie aktualizacji nie zostaje już w stanie „Sprawdzam…”: od razu pokazuje wynik albo komunikat.
