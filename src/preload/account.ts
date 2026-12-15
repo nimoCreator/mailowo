@@ -137,6 +137,20 @@ function outlookUnread(): number | null {
   return null
 }
 
+/** Gmail: licznik Odebranych także wtedy, gdy otwarty jest inny folder (tytuł strony nie ma wtedy liczby). */
+function gmailUnread(): number | null {
+  const hash = location.hash.replace(/^#/, '')
+  const inInbox = hash === '' || hash === 'inbox' || hash.startsWith('inbox/')
+  const t = document.title || ''
+  if (inInbox || /\(\d[\d\s.,]*\)/.test(t)) return fromTitle()
+  const link = document.querySelector<HTMLAnchorElement>('a[href$="#inbox"]')
+  if (!link) return null
+  const fromLabel = parseNum(link.getAttribute('aria-label') || link.title)
+  if (fromLabel !== null) return fromLabel
+  const badge = link.closest('.TO')?.querySelector('.bsU')
+  return parseNum(badge?.textContent) ?? 0
+}
+
 function gmailAvatar(): string | null {
   const img = document.querySelector<HTMLImageElement>(
     'a[href^="https://accounts.google.com/SignOutOptions"] img, header a[aria-label*="@"] img',
@@ -151,6 +165,8 @@ function tick(): void {
   let count: number | null
   if (providerId === 'outlook-work' || providerId === 'outlook-personal') {
     count = outlookUnread()
+  } else if (providerId === 'gmail') {
+    count = gmailUnread()
   } else {
     count = fromTitle()
   }
