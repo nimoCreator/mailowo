@@ -162,7 +162,8 @@ function onDrop(i: number): void {
 }
 .avatar-wrap {
   position: relative;
-  border-radius: 50%;
+  /* Ten sam kształt co ikonka (squircle 12px), żeby obwódka aktywnej skrzynki szła po jej krawędzi. */
+  border-radius: 12px;
   transition:
     transform var(--t-hover) var(--ease-pop),
     box-shadow var(--t-rest),

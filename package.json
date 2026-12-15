@@ -1,7 +1,7 @@
 {
   "name": "mailowo",
   "productName": "Mailowo",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Wszystkie skrzynki pocztowe w jednym oknie",
   "author": "nimo",
   "private": true,
