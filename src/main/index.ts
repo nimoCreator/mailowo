@@ -185,6 +185,7 @@ function registerIpc(): void {
   ipcMain.on('account:unread', (e, count: number) => {
     if (Number.isFinite(count) && count >= 0) accounts.handleUnread(e.sender, Math.floor(count))
   })
+  ipcMain.on('account:debug', (_e, text: string) => log.info(String(text).slice(0, 200)))
   ipcMain.on('account:avatar', (e, url: string) => {
     if (typeof url === 'string' && url.startsWith('https://')) accounts.handleAvatar(e.sender, url)
   })

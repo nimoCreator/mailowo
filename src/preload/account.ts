@@ -107,15 +107,32 @@ function fromTitle(): number | null {
 
 const INBOX = /^(inbox|skrzynka odbiorcza|odebrane|posteingang|boîte de réception|bandeja de entrada|posta in arrivo)/i
 
+const UNREAD_WORD = '(unread|nieprzeczyt\\w*|ungelesen\\w*|non lus?|no le[ií]dos?|non lett[ie])'
+const NUM_BEFORE = new RegExp(`(\\d[\\d\\s.,]*)\\s*${UNREAD_WORD}`, 'i')
+const NUM_AFTER = new RegExp(`${UNREAD_WORD}\\D{0,4}(\\d[\\d\\s.,]*)`, 'i')
+let lastLabel = ''
+
+/** Liczba nieprzeczytanych w Odebranych: tylko liczba podpisana jako „nieprzeczytane” albo plakietka przy folderze. */
 function outlookUnread(): number | null {
   const items = document.querySelectorAll<HTMLElement>('[role="treeitem"]')
   if (items.length === 0) return null
   for (const el of items) {
-    const label = (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim()
-    if (INBOX.test(label)) {
-      const rest = label.replace(INBOX, '')
-      return parseNum(rest) ?? 0
+    const label = (el.getAttribute('aria-label') || el.getAttribute('title') || '').trim()
+    const name = (label || el.textContent || '').trim()
+    if (!INBOX.test(name)) continue
+    if (label !== lastLabel) {
+      lastLabel = label
+      ipcRenderer.send('account:debug', `outlook inbox label: ${label.slice(0, 120)}`)
     }
+    const before = label.match(NUM_BEFORE)
+    if (before) return parseNum(before[1]) ?? 0
+    const after = label.match(NUM_AFTER)
+    if (after) return parseNum(after[2]) ?? 0
+    // Plakietka z samą liczbą przy nazwie folderu (bez łącznej liczby elementów).
+    for (const span of el.querySelectorAll<HTMLElement>('span, div')) {
+      if (span.children.length === 0 && /^\d{1,6}$/.test((span.textContent || '').trim())) return Number(span.textContent!.trim())
+    }
+    return 0
   }
   return null
 }

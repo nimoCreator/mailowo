@@ -2,6 +2,10 @@
 
 Wszystkie zmiany w Mailowo. Format: `## [wersja] - RRRR-MM-DD`, najnowsze na górze.
 
+## [0.4.3] - 2026-12-15
+
+- Outlook: licznik bierze tylko liczbę nieprzeczytanych w Odebranych, a nie łączną liczbę wiadomości w folderze (wcześniej mógł pokazywać 99+).
+
 ## [0.4.2] - 2026-12-15
 
 - Obwódka wybranej skrzynki ma teraz kształt ikonki (zaokrąglony kwadrat) zamiast kółka.
