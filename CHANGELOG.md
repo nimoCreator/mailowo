@@ -2,6 +2,11 @@
 
 All notable changes to Mailowo. Newest first.
 
+## [0.4.5] - 2026-12-15
+
+- Fixed unread counts of background accounts not being included in the taskbar and tray total.
+- More reliable new mail checks for sleeping Gmail accounts.
+
 ## [0.4.4] - 2026-12-15
 
 - Fixed the Gmail unread counter disappearing when a folder other than Inbox is open.

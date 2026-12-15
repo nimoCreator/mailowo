@@ -480,7 +480,11 @@ export class AccountManager {
   }
 
   private notify(a: Account, added: number, total: number): void {
-    if (!this.data.settings.notifications || !a.notify || !Notification.isSupported()) return
+    if (!this.data.settings.notifications || !a.notify || !Notification.isSupported()) {
+      log.info('notify skipped', a.name, this.data.settings.notifications, a.notify, Notification.isSupported())
+      return
+    }
+    log.info('notify', a.name, added, total)
     void this.buildNotification(a, added, total)
       .catch((err) => {
         log.warn('notify details failed', err)
@@ -516,6 +520,7 @@ export class AccountManager {
       silent: false,
       ...(a.icon ? { icon: nativeImage.createFromDataURL(a.icon) } : {}),
     })
+    n.on('failed', (_e, err) => log.warn('notification failed', err))
     n.on('click', () => {
       const win = this.getWindow()
       if (win) {
@@ -530,7 +535,10 @@ export class AccountManager {
 
   testNotification(): void {
     if (!Notification.isSupported()) return
-    new Notification({ title: this.t('notify.testTitle'), body: this.t('notify.testBody') }).show()
+    const n = new Notification({ title: this.t('notify.testTitle'), body: this.t('notify.testBody') })
+    n.on('show', () => log.info('test notification shown'))
+    n.on('failed', (_e, err) => log.warn('test notification failed', err))
+    n.show()
   }
 
   // ---------- usypianie i ciche sprawdzanie ----------
@@ -572,8 +580,18 @@ export class AccountManager {
   }
 
   private async checkGmailFeed(a: Account): Promise<void> {
-    const feed = await this.fetchGmailFeed(a)
-    if (feed.count != null) this.setUnread(a.id, feed.count)
+    let feed: { count: number | null } | null = null
+    try {
+      feed = await this.fetchGmailFeed(a)
+    } catch (err) {
+      log.warn('gmail feed failed, falling back to page check', a.name, String(err))
+    }
+    if (feed?.count != null) {
+      this.setUnread(a.id, feed.count)
+      return
+    }
+    // Kanał nie działa (np. Google wymaga ponownego logowania): sprawdź przez stronę w tle.
+    await this.peek(a)
   }
 
   /** Kanał Atom Gmaila: liczba nieprzeczytanych i najnowsze wiadomości (wymaga zalogowanej sesji). */
@@ -581,7 +599,10 @@ export class AccountManager {
     const base = a.url.match(/^https:\/\/mail\.google\.com\/mail\/u\/\d+\//)?.[0] ?? 'https://mail.google.com/mail/u/0/'
     const res = await this.sessionFor(a.id).fetch(base + 'feed/atom', { cache: 'no-store' })
     if (!res.ok) throw new Error(`feed ${res.status}`)
-    return parseGmailFeed(await res.text(), this.t('notify.noSubject'))
+    const text = await res.text()
+    const parsed = parseGmailFeed(text, this.t('notify.noSubject'))
+    if (parsed.count == null) log.warn('gmail feed without count', a.name, res.headers.get('content-type'), res.url.slice(0, 60))
+    return parsed
   }
 
   /** Ładuje stronę w niewidocznym widoku, czeka na licznik i go zamyka. */
