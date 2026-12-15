@@ -1,66 +1,66 @@
 # Changelog
 
-Wszystkie istotne zmiany w Mailowo. Najnowsze na górze.
+All notable changes to Mailowo. Newest first.
 
 ## [0.4.3] - 2026-12-15
 
-- Poprawiono licznik nieprzeczytanych dla Outlooka, który w niektórych skrzynkach pokazywał zawyżoną wartość.
+- Fixed the Outlook unread counter showing an inflated number for some mailboxes.
 
 ## [0.4.2] - 2026-12-15
 
-- Poprawiono wyróżnienie aktywnego konta w pasku bocznym.
+- Fixed the highlight of the active account in the sidebar.
 
 ## [0.4.1] - 2026-12-15
 
-- Skróty klawiszowe: Ctrl+1–9 przełącza między kontami, Ctrl+Tab / Ctrl+Shift+Tab przechodzi do następnego lub poprzedniego, Ctrl+R odświeża bieżące konto.
+- Keyboard shortcuts: Ctrl+1–9 switches between accounts, Ctrl+Tab / Ctrl+Shift+Tab goes to the next or previous one, Ctrl+R reloads the current account.
 
 ## [0.4.0] - 2026-12-15
 
-- Synchronizacja kont i ustawień między komputerami przez prywatny Gist na GitHubie (Ustawienia > Synchronizacja).
-- Hasła i sesje logowania nie są synchronizowane i zostają na danym komputerze.
+- Sync accounts and settings between computers through a private GitHub Gist (Settings > Sync).
+- Passwords and sign-in sessions are never synced and stay on each computer.
 
 ## [0.3.0] - 2026-12-15
 
-- Integracja z Claude przez MCP: Claude Desktop i Claude Code mogą sprawdzać nieprzeczytane wiadomości, wyszukiwać i podsumowywać pocztę. Dostęp tylko do odczytu, domyślnie wyłączony.
-- Opcjonalny dostęp IMAP dla wybranych kont, z testem połączenia. Hasła są szyfrowane przez system Windows.
+- Claude integration via MCP: Claude Desktop and Claude Code can check unread mail, search and summarize your inbox. Read-only and off by default.
+- Optional IMAP access per account, with a connection test. Passwords are encrypted by Windows.
 
 ## [0.2.0] - 2026-12-15
 
-- Interfejs po polsku i po angielsku.
-- Przełącznik trybu jasnego i ciemnego w pasku bocznym.
-- Odświeżony wygląd aplikacji.
-- Powiadomienia z Gmaila pokazują nadawcę i temat wiadomości.
+- English and Polish interface.
+- Light/dark mode toggle in the sidebar.
+- Refreshed design.
+- Gmail notifications now show the sender and subject.
 
 ## [0.1.3] - 2026-12-15
 
-- Logowanie do Outlooka i poczty przez WWW odbywa się w aplikacji zamiast w zewnętrznej przeglądarce.
-- Okno wyboru klucza dostępu (passkey) nie pojawia się już samo przy logowaniu.
+- Outlook and webmail sign-in now stays inside the app instead of opening an external browser.
+- The passkey prompt no longer pops up on its own during sign-in.
 
 ## [0.1.2] - 2026-12-14
 
-- Poprawiono logowanie do kont Google i Microsoft.
-- Dodano tryb zgodności logowania Google w menu konta.
+- Improved sign-in for Google and Microsoft accounts.
+- Added a Google sign-in compatibility mode to the account menu.
 
 ## [0.1.1] - 2026-12-14
 
-- Poprawiono błąd, przez który Google blokował logowanie w aplikacji.
+- Fixed Google blocking sign-in inside the app.
 
 ## [0.1.0] - 2026-12-14
 
-- Konta Gmail, Outlook i dowolnej poczty przez WWW w osobnych zakładkach, każde z własną sesją.
-- Liczniki nieprzeczytanych na zakładkach, na pasku zadań i w zasobniku systemowym.
-- Powiadomienia o nowych wiadomościach.
-- Usypianie nieużywanych zakładek z dalszym sprawdzaniem poczty w tle.
-- Ikony kont, zmiana kolejności przeciąganiem, autostart z systemem.
+- Gmail, Outlook and any webmail in separate tabs, each with its own session.
+- Unread counters on tabs, on the taskbar and in the system tray.
+- New mail notifications.
+- Unused tabs go to sleep while mail is still checked in the background.
+- Account icons, drag-and-drop reordering, start with Windows.
 
 ## [0.0.3] - 2026-12-14
 
-- Poprawki sprawdzania aktualizacji.
+- Update check fixes.
 
 ## [0.0.2] - 2026-12-14
 
-- Poprawiono zawieszanie się aplikacji przy braku połączenia z serwerem aktualizacji.
+- Fixed the app freezing when the update server could not be reached.
 
 ## [0.0.1] - 2026-12-13
 
-- Pierwsze wydanie.
+- Initial release.

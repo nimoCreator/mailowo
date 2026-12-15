@@ -13,5 +13,5 @@ const date = /- (\d{4}-\d{2}-\d{2})/.exec(lines[start])?.[1] ?? ''
 let end = lines.findIndex((l, i) => i > start && l.startsWith('## ['))
 if (end === -1) end = lines.length
 const body = lines.slice(start + 1, end).join('\n').trim()
-writeFileSync('release-notes.md', `Wydano: ${date}\n\n${body}\n`)
+writeFileSync('release-notes.md', `Released: ${date}\n\n${body}\n`)
 console.log(`release-notes.md dla ${version} (${date})`)
