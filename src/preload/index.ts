@@ -35,6 +35,7 @@ const api: MailowoApi = {
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
   testImap: (config, password, accountId) => ipcRenderer.invoke('imap:test', config, password, accountId),
   hasImapPassword: (accountId) => ipcRenderer.invoke('imap:has', accountId),
+  getWebLogin: (accountId) => ipcRenderer.invoke('weblogin:get', accountId),
   getSyncStatus: () => ipcRenderer.invoke('sync:status'),
   onSyncStatus: (cb) => subscribe<SyncStatus>('sync:status', cb),
   syncConnect: (token) => ipcRenderer.invoke('sync:connect', token),

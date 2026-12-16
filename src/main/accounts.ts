@@ -1,12 +1,12 @@
 import { app, BrowserWindow, Menu, dialog, Notification, WebContentsView, nativeImage, session, shell, type Session, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { Account, AccountInput, AccountStatus, ImapConfig, Settings, UiState } from '../shared/types'
+import type { Account, AccountInput, AccountStatus, ImapConfig, Settings, UiState, WebLoginInput } from '../shared/types'
 import { provider } from '../shared/providers'
 import { translate, type MessageKey } from '../shared/i18n'
 import { load, save, saveNow, type Persisted } from './store'
 import { log } from './log'
-import { setPassword, deletePassword } from './secrets'
+import { setPassword, deletePassword, getWebLogin, setWebLogin, deleteWebLogin } from './secrets'
 
 export const SIDEBAR_WIDTH = 76
 const PEEK_TIMEOUT_MS = 45_000
@@ -172,6 +172,7 @@ export class AccountManager {
       imap: cleanImap(input.imap),
     }
     if (account.imap && input.imapPassword) storePassword(account.id, input.imapPassword)
+    if (input.webLogin) applyWebLogin(account.id, input.webLogin)
     this.data.accounts.push(account)
     this.status.set(account.id, 'asleep')
     this.unread.set(account.id, null)
@@ -183,7 +184,7 @@ export class AccountManager {
     const a = this.find(id)
     if (!a) return
     const urlChanged = patch.url !== undefined && normalizeUrl(patch.url) !== a.url
-    const { imapPassword, imap, ...rest } = patch
+    const { imapPassword, imap, webLogin, ...rest } = patch
     Object.assign(a, {
       ...rest,
       name: patch.name !== undefined ? patch.name.trim() || a.name : a.name,
@@ -194,6 +195,8 @@ export class AccountManager {
       if (!a.imap) deletePassword(id)
     }
     if (a.imap && imapPassword) storePassword(id, imapPassword)
+    if (webLogin === null) deleteWebLogin(id)
+    else if (webLogin) applyWebLogin(id, webLogin)
     if (urlChanged && this.live.has(id)) this.live.get(id)!.view.webContents.loadURL(a.url)
     this.changed()
   }
@@ -201,6 +204,7 @@ export class AccountManager {
   async remove(id: string): Promise<void> {
     this.destroyView(id)
     deletePassword(id)
+    deleteWebLogin(id)
     this.data.accounts = this.data.accounts.filter((a) => a.id !== id)
     this.unread.delete(id)
     this.status.delete(id)
@@ -373,7 +377,71 @@ export class AccountManager {
   private sessionFor(id: string): Session {
     const ses = session.fromPartition(partitionFor(id))
     prepareSession(ses, () => this.compat(id))
+    if (this.find(id)?.provider === 'custom') keepSessionCookies(ses)
     return ses
+  }
+
+  // ---------- zapamiętane logowanie do strony poczty ----------
+
+  private lastAutoSubmit = new Map<string, number>()
+  private dontAsk = new Set<string>()
+
+  /** Konto, do którego należy strona (tylko własne poczty, tylko jej własna domena). */
+  private webLoginAccount(sender: WebContents, frame: Electron.WebFrameMain | null): Account | null {
+    const id = this.idForContents(sender)
+    const a = id ? this.find(id) : undefined
+    if (!a || a.provider !== 'custom' || !frame || frame !== sender.mainFrame) return null
+    try {
+      const u = new URL(frame.url)
+      const own = siteOf(new URL(a.url).hostname)
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+      if (u.hostname !== own && !u.hostname.endsWith('.' + own)) return null
+    } catch {
+      return null
+    }
+    return a
+  }
+
+  /** Strona pokazała formularz logowania: dane do wpisania (i czy od razu wysłać). */
+  webLoginFor(sender: WebContents, frame: Electron.WebFrameMain | null): { user: string; password: string; submit: boolean } | null {
+    const a = this.webLoginAccount(sender, frame)
+    if (!a) return null
+    const login = getWebLogin(a.id)
+    if (!login) return null
+    // Wysyłaj automatycznie najwyżej raz na 2 minuty, żeby złe hasło nie kręciło się w kółko.
+    const now = Date.now()
+    const last = this.lastAutoSubmit.get(a.id) ?? 0
+    const submit = login.auto && now - last > 120_000
+    if (submit) this.lastAutoSubmit.set(a.id, now)
+    log.info('web login fill', a.name, submit ? 'submit' : 'fill only')
+    return { user: login.user, password: login.password, submit }
+  }
+
+  /** Użytkownik zalogował się ręcznie: zaproponuj zapamiętanie hasła. */
+  async webLoginCaptured(sender: WebContents, frame: Electron.WebFrameMain | null, user: string, password: string): Promise<void> {
+    const a = this.webLoginAccount(sender, frame)
+    const win = this.getWindow()
+    if (!a || !win || !password || this.dontAsk.has(a.id)) return
+    const saved = getWebLogin(a.id)
+    if (saved && saved.user === user && saved.password === password) return
+    this.dontAsk.add(a.id) // jedno pytanie naraz
+    log.info('web login ask', a.name, saved ? 'update' : 'new')
+    const r = await dialog.showMessageBox(win, {
+      type: 'question',
+      buttons: [this.t('weblogin.save'), this.t('weblogin.notNow')],
+      defaultId: 0,
+      cancelId: 1,
+      title: this.t('weblogin.askTitle'),
+      message: this.t(saved ? 'weblogin.askUpdate' : 'weblogin.ask', { name: a.name }),
+      detail: this.t('weblogin.askDetail'),
+    })
+    if (r.response === 0) {
+      this.dontAsk.delete(a.id)
+      applyWebLogin(a.id, { user, password, auto: saved?.auto ?? true })
+      this.lastAutoSubmit.set(a.id, Date.now())
+      log.info('web login saved', a.name)
+    }
+    // „Nie teraz”: nie pytaj ponownie do ponownego uruchomienia.
   }
 
   private isInApp(a: Account, url: string): boolean {
@@ -749,6 +817,46 @@ function cleanImap(c: ImapConfig | null | undefined): ImapConfig | null {
   if (!c || !c.host?.trim() || !c.user?.trim()) return null
   const port = Math.floor(Number(c.port)) || 993
   return { host: c.host.trim(), port: Math.max(1, Math.min(65535, port)), secure: c.secure !== false, user: c.user.trim() }
+}
+
+function applyWebLogin(id: string, input: WebLoginInput): void {
+  const user = String(input.user ?? '').trim()
+  const password = input.password || getWebLogin(id)?.password || ''
+  if (!password) return
+  try {
+    setWebLogin(id, { user, password, auto: input.auto !== false })
+  } catch (err) {
+    log.error('cannot store web login', err)
+  }
+}
+
+const persistedSessions = new WeakSet<Session>()
+
+/**
+ * Wiele poczt (np. Roundcube) loguje ciasteczkiem „sesyjnym”, które przeglądarka kasuje przy zamknięciu.
+ * W Mailowo zamknięcie aplikacji nie powinno wylogowywać, więc takie ciasteczka dostają termin ważności.
+ */
+function keepSessionCookies(ses: Session): void {
+  if (persistedSessions.has(ses)) return
+  persistedSessions.add(ses)
+  ses.cookies.on('changed', (_e, cookie, _cause, removed) => {
+    if (removed || !cookie.session || !cookie.domain) return
+    const host = cookie.domain.replace(/^\./, '')
+    const url = `${cookie.secure ? 'https' : 'http'}://${host}${cookie.path || '/'}`
+    ses.cookies
+      .set({
+        url,
+        name: cookie.name,
+        value: cookie.value,
+        ...(cookie.hostOnly ? {} : { domain: cookie.domain }),
+        path: cookie.path,
+        secure: cookie.secure,
+        httpOnly: cookie.httpOnly,
+        sameSite: cookie.sameSite,
+        expirationDate: Math.floor(Date.now() / 1000) + 14 * 24 * 3600,
+      })
+      .catch((err) => log.warn('keep cookie failed', cookie.name, String(err)))
+  })
 }
 
 function storePassword(id: string, password: string): void {

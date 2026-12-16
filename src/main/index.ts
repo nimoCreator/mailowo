@@ -4,7 +4,7 @@ import { initUpdater } from './updater'
 import { McpServer } from './mcp'
 import { GistSync } from './sync'
 import { testImap } from './mail'
-import { getPassword, hasPassword } from './secrets'
+import { getPassword, getWebLogin, hasPassword } from './secrets'
 import { readState, writeState } from './state'
 import { installCrashGuards, log } from './log'
 import { AccountManager, chromeUserAgent } from './accounts'
@@ -165,6 +165,10 @@ function registerIpc(): void {
   ipcMain.handle('sync:disconnect', () => sync!.disconnect())
   ipcMain.handle('sync:now', () => sync!.syncNow())
   ipcMain.handle('imap:has', (_e, id: string) => hasPassword(String(id)))
+  ipcMain.handle('weblogin:get', (_e, id: string) => {
+    const w = getWebLogin(String(id))
+    return w ? { user: w.user, auto: w.auto } : null
+  })
   ipcMain.handle('imap:test', (_e, cfg: ImapConfig, password: string, id: string | null) =>
     testImap(cfg, password || (id ? (getPassword(id) ?? '') : '')),
   )
@@ -184,6 +188,11 @@ function registerIpc(): void {
   // Z preloadu stron poczty.
   ipcMain.on('account:unread', (e, count: number) => {
     if (Number.isFinite(count) && count >= 0) accounts.handleUnread(e.sender, Math.floor(count))
+  })
+  ipcMain.handle('account:weblogin', (e) => accounts.webLoginFor(e.sender, e.senderFrame))
+  ipcMain.on('account:weblogin-captured', (e, user: unknown, password: unknown) => {
+    if (typeof user === 'string' && typeof password === 'string' && password.length <= 1000 && user.length <= 500)
+      void accounts.webLoginCaptured(e.sender, e.senderFrame, user, password)
   })
   ipcMain.on('account:debug', (_e, text: string) => log.info(String(text).slice(0, 200)))
   ipcMain.on('account:avatar', (e, url: string) => {

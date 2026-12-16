@@ -45,6 +45,21 @@ export type AccountInput = Pick<Account, 'provider' | 'name' | 'url' | 'color' |
   imap?: ImapConfig | null
   /** Nowe hasło IMAP (puste = bez zmian). Nie trafia do pliku ustawień. */
   imapPassword?: string
+  /** Zapamiętane logowanie do strony poczty (null = usuń). Trzymane zaszyfrowane, nigdy nie synchronizowane. */
+  webLogin?: WebLoginInput | null
+}
+
+export interface WebLoginInput {
+  user: string
+  /** Puste = bez zmian. */
+  password?: string
+  auto: boolean
+}
+
+/** Zapamiętane logowanie widziane przez okno ustawień (bez hasła). */
+export interface WebLoginInfo {
+  user: string
+  auto: boolean
 }
 
 export interface McpInfo {
@@ -120,6 +135,7 @@ export interface MailowoApi {
   copyText(text: string): Promise<void>
   testImap(config: ImapConfig, password: string, accountId: string | null): Promise<ImapTestResult>
   hasImapPassword(accountId: string): Promise<boolean>
+  getWebLogin(accountId: string): Promise<WebLoginInfo | null>
   getSyncStatus(): Promise<SyncStatus>
   onSyncStatus(cb: (s: SyncStatus) => void): () => void
   syncConnect(token: string): Promise<SyncStatus>

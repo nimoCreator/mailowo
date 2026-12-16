@@ -192,3 +192,110 @@ window.addEventListener('DOMContentLoaded', () => {
   if (titleEl) new MutationObserver(tick).observe(titleEl, { childList: true, characterData: true, subtree: true })
   setInterval(tick, 3000)
 })
+
+// ---------- zapamiętane logowanie (własne poczty, np. Roundcube) ----------
+
+function visible(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect()
+  if (r.width === 0 || r.height === 0) return false
+  const st = getComputedStyle(el)
+  return st.visibility !== 'hidden' && st.display !== 'none'
+}
+
+function passwordField(): HTMLInputElement | null {
+  for (const el of document.querySelectorAll<HTMLInputElement>('input[type="password"]')) {
+    if (!el.disabled && !el.readOnly && visible(el)) return el
+  }
+  return null
+}
+
+/** Pole loginu: w tym samym formularzu, przed polem hasła. */
+function userField(pass: HTMLInputElement): HTMLInputElement | null {
+  const scope: ParentNode = pass.form ?? document
+  const inputs = [...scope.querySelectorAll<HTMLInputElement>('input')].filter(
+    (el) => /^(text|email|tel|)$/.test(el.type) && !el.disabled && visible(el),
+  )
+  const before = inputs.filter((el) => el.compareDocumentPosition(pass) & Node.DOCUMENT_POSITION_FOLLOWING)
+  const named = before.find((el) => el.autocomplete === 'username' || /user|login|mail|email/i.test(el.name + ' ' + el.id))
+  return named ?? before[before.length - 1] ?? null
+}
+
+function setValue(el: HTMLInputElement, value: string): void {
+  el.focus()
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+function submitForm(pass: HTMLInputElement): void {
+  const form = pass.form
+  const button =
+    (form ?? document).querySelector<HTMLElement>('button[type="submit"], input[type="submit"]') ??
+    (form ? form.querySelector<HTMLElement>('button:not([type])') : null)
+  if (button && visible(button)) button.click()
+  else if (form) form.requestSubmit()
+  else pass.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }))
+}
+
+let filledField: HTMLInputElement | null = null
+let asking = false
+
+async function tryFill(): Promise<void> {
+  const pass = passwordField()
+  if (!pass || pass === filledField || asking || pass.value) return
+  asking = true
+  try {
+    const login = (await ipcRenderer.invoke('account:weblogin')) as { user: string; password: string; submit: boolean } | null
+    filledField = pass
+    if (!login) return
+    const user = userField(pass)
+    if (user && login.user && !user.value) setValue(user, login.user)
+    setValue(pass, login.password)
+    if (login.submit) setTimeout(() => submitForm(pass), 400)
+  } finally {
+    asking = false
+  }
+}
+
+let lastSent = ''
+function capture(): void {
+  const pass = passwordField()
+  if (!pass || !pass.value) return
+  const user = userField(pass)?.value.trim() ?? ''
+  const key = user + '\u0000' + pass.value
+  if (key === lastSent) return
+  lastSent = key
+  ipcRenderer.send('account:weblogin-captured', user, pass.value)
+}
+
+if (providerId === 'custom') {
+  window.addEventListener('DOMContentLoaded', () => {
+    void tryFill()
+    // Formularz logowania może pojawić się później (strony z JavaScriptem).
+    let pending = false
+    new MutationObserver(() => {
+      if (pending) return
+      pending = true
+      setTimeout(() => {
+        pending = false
+        void tryFill()
+      }, 300)
+    }).observe(document.documentElement, { childList: true, subtree: true })
+  })
+  document.addEventListener('submit', capture, true)
+  document.addEventListener(
+    'click',
+    (e) => {
+      const t = (e.target as HTMLElement | null)?.closest('button, input[type="submit"], [role="button"]')
+      if (t) capture()
+    },
+    true,
+  )
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Enter' && (e.target as HTMLElement | null)?.tagName === 'INPUT') capture()
+    },
+    true,
+  )
+}

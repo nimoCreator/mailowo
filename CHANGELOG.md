@@ -2,6 +2,11 @@
 
 All notable changes to Mailowo. Newest first.
 
+## [0.5.0] - 2026-12-16
+
+- Saved sign-in for webmail accounts (Other mail): Mailowo offers to save the password after you sign in, then fills it in and signs you in automatically. Edit or remove it in the account settings.
+- Webmail sessions no longer end when Mailowo is closed.
+
 ## [0.4.5] - 2026-12-15
 
 - Fixed unread counts of background accounts not being included in the taskbar and tray total.
