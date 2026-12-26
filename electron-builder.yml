@@ -17,9 +17,10 @@ win:
   icon: build/icon.png
   artifactName: Mailowo-Setup-${version}.${ext}
 nsis:
-  oneClick: false
+  # Bez kreatora i zawsze dla bieżącego użytkownika: aktualizacje nie wymagają klikania ani zgody administratora.
+  # Przenosiny starych instalacji z Program Files: build/installer.nsh
+  oneClick: true
   perMachine: false
-  allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Mailowo

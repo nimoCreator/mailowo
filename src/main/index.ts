@@ -203,6 +203,7 @@ if (!app.requestSingleInstanceLock()) {
 
     accounts = new AccountManager(() => mainWindow)
     mcp = new McpServer(accounts)
+    mcp.repairDesktop()
     sync = new GistSync(accounts, updateSettings, () => mainWindow?.webContents.send('sync:status', sync!.status()))
     accounts.onDataChanged = () => sync?.markChanged()
     accounts.setChangeListener(pushState)

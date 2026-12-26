@@ -2,6 +2,12 @@
 
 All notable changes to Mailowo. Newest first.
 
+## [0.5.1] - 2026-12-26
+
+- Updates install without the setup wizard: click "Restart" in Settings and Mailowo comes back on its own.
+- Mailowo now always installs for the current user only, so updates no longer ask for administrator permission. If your copy is in Program Files, this update moves it and Windows asks for permission one last time. Accounts, sign-ins and settings stay. A Mailowo icon pinned to the taskbar may need to be pinned again.
+- The Mailowo entry in Claude Desktop is corrected automatically after the move. Restart Claude once to reconnect.
+
 ## [0.4.5] - 2026-12-15
 
 - Fixed unread counts of background accounts not being included in the taskbar and tray total.
