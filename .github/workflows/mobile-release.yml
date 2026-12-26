@@ -1,0 +1,50 @@
+name: Mobile release
+
+# Wydaje wersję z mobile/app/build.gradle.kts (z opisem z mobile/CHANGELOG.md) w nimoCreator/mailowo-releases.
+on:
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Klucz podpisu
+        env:
+          # hasło:plik-klucza-w-base64
+          MOBILE_SIGNING: ${{ secrets.MOBILE_SIGNING }}
+        run: |
+          if [ -z "$MOBILE_SIGNING" ]; then
+            echo "::error::Brak sekretu MOBILE_SIGNING w Settings → Secrets and variables → Actions"; exit 1
+          fi
+          password="${MOBILE_SIGNING%%:*}"
+          echo "::add-mask::$password"
+          printf '%s' "${MOBILE_SIGNING#*:}" | base64 -d > "$RUNNER_TEMP/mailowo.jks"
+          echo "MAILOWO_KEYSTORE=$RUNNER_TEMP/mailowo.jks" >> "$GITHUB_ENV"
+          echo "MAILOWO_KEYSTORE_PASSWORD=$password" >> "$GITHUB_ENV"
+      - run: ./gradlew testDebugUnitTest assembleRelease
+      - name: Podpis zgodny z zainstalowanymi wersjami
+        run: |
+          tool=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$tool" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee certs.txt
+          grep -q 533ec8c1ea82d0eeb827b197358ea40109848cdb23e5a2fcba45b2aa54caafee certs.txt
+      - name: Opublikuj w nimoCreator/mailowo-releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          v=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          node ../scripts/release-notes.mjs "$v"
+          cp app/build/outputs/apk/release/app-release.apk "Mailowo-$v.apk"
+          # --latest=false: „latest” musi zostać wydaniem na Windows, bo stamtąd aktualizuje się wersja na komputer.
+          gh release create "android-v$v" "Mailowo-$v.apk" \
+            --repo nimoCreator/mailowo-releases --target main --latest=false \
+            --title "Mailowo na Androida $v" --notes-file release-notes.md
