@@ -2,6 +2,13 @@
 
 All notable changes to Mailowo. Newest first.
 
+## [0.4.6] - 2026-12-26
+
+- Fixed unread counts and notifications disappearing when a folder other than Inbox, or an open message, is shown (Gmail, Outlook and other webmail).
+- New button in the sidebar that checks all mailboxes at once, including sleeping ones, and shows a summary. Also in the tray menu and under Ctrl+Shift+R.
+- Mailboxes that could not be checked, for example because they are signed out, are marked with an exclamation mark.
+- More reliable Windows notifications. The test in Settings now says whether Windows accepted it and links to the Windows notification settings.
+
 ## [0.4.5] - 2026-12-15
 
 - Fixed unread counts of background accounts not being included in the taskbar and tray total.
