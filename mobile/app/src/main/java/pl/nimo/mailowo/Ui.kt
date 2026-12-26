@@ -85,7 +85,8 @@ private val DarkColors = darkColorScheme(
     surface = Color(0xFF101010), onSurface = Color(0xFFF0F0F0),
     surfaceContainer = Color(0xFF181818), surfaceContainerHigh = Color(0xFF222222), surfaceContainerHighest = Color(0xFF282828),
     surfaceVariant = Color(0xFF222222), onSurfaceVariant = Color(0xFFA0A0A0),
-    outline = Color(0xFF4A4A4A), outlineVariant = Color(0xFF282828),
+    secondaryContainer = Color(0xFF00405F), onSecondaryContainer = Color(0xFFF0F0F0),
+    outline = Color(0xFF5A5A5A), outlineVariant = Color(0xFF444444),
     error = Color(0xFFF14725),
 )
 private val LightColors = lightColorScheme(
@@ -94,7 +95,8 @@ private val LightColors = lightColorScheme(
     surface = Color(0xFFF4F6F8), onSurface = Color(0xFF101010),
     surfaceContainer = Color.White, surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE8EBEF),
     surfaceVariant = Color(0xFFE8EBEF), onSurfaceVariant = Color(0xFF606060),
-    outline = Color(0xFFA0A6AD), outlineVariant = Color(0xFFDDE1E6),
+    secondaryContainer = Color(0xFFCDEBFA), onSecondaryContainer = Color(0xFF101010),
+    outline = Color(0xFFA0A6AD), outlineVariant = Color(0xFFC4CAD1),
     error = Color(0xFFC73414),
 )
 private val Badge = Color(0xFFF14725)
