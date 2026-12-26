@@ -3,7 +3,11 @@
     <section class="dialog" role="dialog" :aria-label="title" :style="{ width }">
       <header>
         <h2>{{ title }}</h2>
-        <button class="close" :aria-label="t('common.close')" @click="$emit('close')">✕</button>
+        <button class="close" :aria-label="t('common.close')" @click="$emit('close')">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
       </header>
       <div class="body"><slot /></div>
       <footer v-if="$slots.footer"><slot name="footer" /></footer>
@@ -65,8 +69,10 @@ h2 {
   background: none;
   border: 0;
   color: var(--text-muted);
+  padding: 0;
+  display: grid;
+  place-items: center;
   cursor: pointer;
-  font-size: 15px;
   transition:
     background-color var(--t-hover),
     color var(--t-hover),

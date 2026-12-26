@@ -2,6 +2,11 @@
 
 All notable changes to Mailowo. Newest first.
 
+## [0.5.2] - 2026-12-26
+
+- Fixed the plus on the add account button and the cross that closes dialogs wobbling off-centre when they turn.
+- Removed the red glow around unread badges and the blue one next to the open mailbox. The badges themselves stay.
+
 ## [0.5.1] - 2026-12-26
 
 - Fixed unread counts and notifications disappearing when a folder other than Inbox, or an open message, is shown (Gmail, Outlook and other webmail).
