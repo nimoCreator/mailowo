@@ -1,15 +1,21 @@
 import { app, BrowserWindow, Menu, dialog, Notification, WebContentsView, nativeImage, session, shell, type Session, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { Account, AccountInput, AccountStatus, ImapConfig, Settings, UiState } from '../shared/types'
+import type { Account, AccountInput, AccountStatus, ImapConfig, NotifyTestResult, Settings, UiState, WebLoginInput } from '../shared/types'
 import { provider } from '../shared/providers'
 import { translate, type MessageKey } from '../shared/i18n'
 import { load, save, saveNow, type Persisted } from './store'
 import { log } from './log'
-import { setPassword, deletePassword } from './secrets'
+import { testImap } from './mail'
+import { getPassword, setPassword, deletePassword, getWebLogin, setWebLogin, deleteWebLogin } from './secrets'
 
 export const SIDEBAR_WIDTH = 76
 const PEEK_TIMEOUT_MS = 45_000
+/** Tyle licznik musi się nie zmieniać, żeby uznać ciche sprawdzenie za skończone. */
+const PEEK_STABLE_MS = 3_000
+const PEEK_LOGIN_MS = 12_000
+const LOGIN_HOST = /^https:\/\/(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com)\//
+const FEED_TIMEOUT_MS = 20_000
 
 /** Zwykły Chrome bez znaczników Electron/Mailowo, żeby Google i Microsoft nie blokowały logowania. */
 export function chromeUserAgent(): string {
@@ -95,7 +101,14 @@ export class AccountManager {
   private live = new Map<string, Live>()
   private unread = new Map<string, number | null>()
   private status = new Map<string, AccountStatus>()
-  private notifiedBaseline = new Set<string>()
+  /** Skąd pochodzi ostatni licznik; liczb z różnych źródeł nie wolno porównywać. */
+  private countSource = new Map<string, CountSource>()
+  /** Ostatni odczyt z otwartej strony (null = strona nie pokazuje teraz Odebranych). */
+  private pageCount = new Map<string, number | null>()
+  /** Wiadomości Gmaila, o których już wiadomo (powiadomienia tylko o nowszych). */
+  private feedSeen = new Map<string, { ids: Set<string>; newest: number }>()
+  private failed = new Set<string>()
+  private refreshing = false
   private overlay = false
   private peeking = false
   private onChange: () => void = () => undefined
@@ -131,6 +144,8 @@ export class AccountManager {
       activeId: this.data.activeId,
       unread: Object.fromEntries(this.data.accounts.map((a) => [a.id, this.unread.get(a.id) ?? null])),
       status: Object.fromEntries(this.data.accounts.map((a) => [a.id, this.status.get(a.id) ?? 'asleep'])),
+      failed: this.data.accounts.filter((a) => this.failed.has(a.id)).map((a) => a.id),
+      refreshing: this.refreshing,
       resolvedTheme,
     }
   }
@@ -172,6 +187,7 @@ export class AccountManager {
       imap: cleanImap(input.imap),
     }
     if (account.imap && input.imapPassword) storePassword(account.id, input.imapPassword)
+    if (input.webLogin) applyWebLogin(account.id, input.webLogin)
     this.data.accounts.push(account)
     this.status.set(account.id, 'asleep')
     this.unread.set(account.id, null)
@@ -183,7 +199,7 @@ export class AccountManager {
     const a = this.find(id)
     if (!a) return
     const urlChanged = patch.url !== undefined && normalizeUrl(patch.url) !== a.url
-    const { imapPassword, imap, ...rest } = patch
+    const { imapPassword, imap, webLogin, ...rest } = patch
     Object.assign(a, {
       ...rest,
       name: patch.name !== undefined ? patch.name.trim() || a.name : a.name,
@@ -194,6 +210,8 @@ export class AccountManager {
       if (!a.imap) deletePassword(id)
     }
     if (a.imap && imapPassword) storePassword(id, imapPassword)
+    if (webLogin === null) deleteWebLogin(id)
+    else if (webLogin) applyWebLogin(id, webLogin)
     if (urlChanged && this.live.has(id)) this.live.get(id)!.view.webContents.loadURL(a.url)
     this.changed()
   }
@@ -201,9 +219,13 @@ export class AccountManager {
   async remove(id: string): Promise<void> {
     this.destroyView(id)
     deletePassword(id)
+    deleteWebLogin(id)
     this.data.accounts = this.data.accounts.filter((a) => a.id !== id)
     this.unread.delete(id)
     this.status.delete(id)
+    this.countSource.delete(id)
+    this.feedSeen.delete(id)
+    this.failed.delete(id)
     if (this.data.activeId === id) this.data.activeId = this.data.accounts[0]?.id ?? null
     if (this.data.activeId) this.select(this.data.activeId)
     this.changed()
@@ -223,7 +245,7 @@ export class AccountManager {
     this.changed()
   }
 
-  /** Skróty: Ctrl+1…9 konto, Ctrl+Tab / Ctrl+Shift+Tab następne/poprzednie, Ctrl+R przeładuj, Ctrl+0 ostatnie. */
+  /** Skróty: Ctrl+1…9 konto, Ctrl+Tab / Ctrl+Shift+Tab następne/poprzednie, Ctrl+R przeładuj, Ctrl+Shift+R sprawdź wszystkie, Ctrl+0 ostatnie. */
   handleShortcut(input: Electron.Input): boolean {
     if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return false
     const list = this.data.accounts
@@ -241,6 +263,10 @@ export class AccountManager {
     if (input.key === 'Tab') {
       const next = (cur + (input.shift ? -1 : 1) + list.length) % list.length
       this.select(list[next].id)
+      return true
+    }
+    if (input.key.toLowerCase() === 'r' && input.shift) {
+      void this.refreshAll()
       return true
     }
     if ((input.key === 'r' || input.key === 'R') && !input.shift && this.data.activeId) {
@@ -361,7 +387,7 @@ export class AccountManager {
       }
     })
     wc.on('did-finish-load', () => {
-      if (this.status.get(a.id) === 'loading') {
+      if (this.live.get(a.id)?.view === view && this.status.get(a.id) === 'loading') {
         this.status.set(a.id, 'awake')
         this.onChange()
       }
@@ -373,7 +399,71 @@ export class AccountManager {
   private sessionFor(id: string): Session {
     const ses = session.fromPartition(partitionFor(id))
     prepareSession(ses, () => this.compat(id))
+    if (this.find(id)?.provider === 'custom') keepSessionCookies(ses)
     return ses
+  }
+
+  // ---------- zapamiętane logowanie do strony poczty ----------
+
+  private lastAutoSubmit = new Map<string, number>()
+  private dontAsk = new Set<string>()
+
+  /** Konto, do którego należy strona (tylko własne poczty, tylko jej własna domena). */
+  private webLoginAccount(sender: WebContents, frame: Electron.WebFrameMain | null): Account | null {
+    const id = this.idForContents(sender)
+    const a = id ? this.find(id) : undefined
+    if (!a || a.provider !== 'custom' || !frame || frame !== sender.mainFrame) return null
+    try {
+      const u = new URL(frame.url)
+      const own = siteOf(new URL(a.url).hostname)
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+      if (u.hostname !== own && !u.hostname.endsWith('.' + own)) return null
+    } catch {
+      return null
+    }
+    return a
+  }
+
+  /** Strona pokazała formularz logowania: dane do wpisania (i czy od razu wysłać). */
+  webLoginFor(sender: WebContents, frame: Electron.WebFrameMain | null): { user: string; password: string; submit: boolean } | null {
+    const a = this.webLoginAccount(sender, frame)
+    if (!a) return null
+    const login = getWebLogin(a.id)
+    if (!login) return null
+    // Wysyłaj automatycznie najwyżej raz na 2 minuty, żeby złe hasło nie kręciło się w kółko.
+    const now = Date.now()
+    const last = this.lastAutoSubmit.get(a.id) ?? 0
+    const submit = login.auto && now - last > 120_000
+    if (submit) this.lastAutoSubmit.set(a.id, now)
+    log.info('web login fill', a.name, submit ? 'submit' : 'fill only')
+    return { user: login.user, password: login.password, submit }
+  }
+
+  /** Użytkownik zalogował się ręcznie: zaproponuj zapamiętanie hasła. */
+  async webLoginCaptured(sender: WebContents, frame: Electron.WebFrameMain | null, user: string, password: string): Promise<void> {
+    const a = this.webLoginAccount(sender, frame)
+    const win = this.getWindow()
+    if (!a || !win || !password || this.dontAsk.has(a.id)) return
+    const saved = getWebLogin(a.id)
+    if (saved && saved.user === user && saved.password === password) return
+    this.dontAsk.add(a.id) // jedno pytanie naraz
+    log.info('web login ask', a.name, saved ? 'update' : 'new')
+    const r = await dialog.showMessageBox(win, {
+      type: 'question',
+      buttons: [this.t('weblogin.save'), this.t('weblogin.notNow')],
+      defaultId: 0,
+      cancelId: 1,
+      title: this.t('weblogin.askTitle'),
+      message: this.t(saved ? 'weblogin.askUpdate' : 'weblogin.ask', { name: a.name }),
+      detail: this.t('weblogin.askDetail'),
+    })
+    if (r.response === 0) {
+      this.dontAsk.delete(a.id)
+      applyWebLogin(a.id, { user, password, auto: saved?.auto ?? true })
+      this.lastAutoSubmit.set(a.id, Date.now())
+      log.info('web login saved', a.name)
+    }
+    // „Nie teraz”: nie pytaj ponownie do ponownego uruchomienia.
   }
 
   private isInApp(a: Account, url: string): boolean {
@@ -424,6 +514,9 @@ export class AccountManager {
     const live = this.live.get(id)
     if (!live) return
     this.live.delete(id)
+    this.pageCount.delete(id)
+    clearTimeout(this.feedTimers.get(id))
+    this.feedTimers.delete(id)
     try {
       this.getWindow()?.contentView.removeChildView(live.view)
     } catch {
@@ -447,10 +540,17 @@ export class AccountManager {
 
   // ---------- liczniki ----------
 
-  /** Zdarzenie z preloadu strony poczty. */
-  handleUnread(sender: WebContents, count: number): void {
+  /** Zdarzenie z preloadu strony poczty. null = strona nie pokazuje teraz licznika Odebranych. */
+  handleUnread(sender: WebContents, count: number | null): void {
+    const peek = this.peeks.get(sender.id)
+    if (peek) return peek.report(count)
     const id = this.idForContents(sender)
-    if (id) this.setUnread(id, count)
+    const a = id ? this.find(id) : undefined
+    if (!a) return
+    this.pageCount.set(a.id, count)
+    // Gmail: źródłem jest kanał Atom (działa niezależnie od otwartego folderu), strona tylko podpowiada, że coś się zmieniło.
+    if (a.provider === 'gmail') this.scheduleFeed(a)
+    else if (count !== null) this.setUnread(a.id, count, 'inbox')
   }
 
   handleAvatar(sender: WebContents, url: string): void {
@@ -464,33 +564,51 @@ export class AccountManager {
 
   private idForContents(wc: WebContents): string | null {
     for (const [id, live] of this.live) if (live.view.webContents.id === wc.id) return id
-    for (const [id, wcId] of this.peekContents) if (wcId === wc.id) return id
-    return null
+    return this.peeks.get(wc.id)?.id ?? null
   }
 
-  private setUnread(id: string, count: number): void {
-    const prev = this.unread.get(id)
-    if (prev === count) return
-    this.unread.set(id, count)
+  private setUnread(id: string, count: number, source: CountSource): void {
     const a = this.find(id)
-    // Powiadamiaj tylko o wzroście po pierwszym znanym odczycie.
-    if (a && this.notifiedBaseline.has(id) && prev != null && count > prev) this.notify(a, count - prev, count)
-    this.notifiedBaseline.add(id)
+    if (!a) return
+    const prev = this.unread.get(id)
+    const comparable = this.countSource.get(id) === source
+    this.countSource.set(id, source)
+    const recovered = this.failed.delete(id)
+    if (prev === count) {
+      if (recovered) this.onChange()
+      return
+    }
+    this.unread.set(id, count)
+    // Bez listy wiadomości powiadamiaj o wzroście licznika po pierwszym znanym odczycie.
+    if (source === 'inbox' && comparable && prev != null && count > prev) {
+      this.notify(a, count - prev, () => this.plainNotification(a, count - prev, count))
+    }
     this.onChange()
   }
 
-  private notify(a: Account, added: number, total: number): void {
+  /** Kanał Gmaila: licznik i powiadomienia o konkretnych nowych wiadomościach (także gdy licznik nie wzrósł). */
+  private applyFeed(a: Account, feed: { count: number; entries: FeedEntry[] }): void {
+    const seen = this.feedSeen.get(a.id)
+    const time = (e: FeedEntry): number => Date.parse(e.issued) || 0
+    // Zapas 10 minut na wiadomości dostarczone z opóźnieniem; starsze to np. ręcznie oznaczone jako nieprzeczytane.
+    const fresh = seen ? feed.entries.filter((e) => !seen.ids.has(e.id) && time(e) >= seen.newest - 600_000) : []
+    const next = seen ?? { ids: new Set<string>(), newest: 0 }
+    for (const e of feed.entries) {
+      next.ids.add(e.id)
+      next.newest = Math.max(next.newest, time(e))
+    }
+    this.feedSeen.set(a.id, next)
+    this.setUnread(a.id, feed.count, 'feed')
+    if (fresh.length) this.notify(a, fresh.length, () => this.feedNotification(a, fresh))
+  }
+
+  private notify(a: Account, added: number, content: () => { title: string; body: string }): void {
     if (!this.data.settings.notifications || !a.notify || !Notification.isSupported()) {
       log.info('notify skipped', a.name, this.data.settings.notifications, a.notify, Notification.isSupported())
       return
     }
-    log.info('notify', a.name, added, total)
-    void this.buildNotification(a, added, total)
-      .catch((err) => {
-        log.warn('notify details failed', err)
-        return this.plainNotification(a, added, total)
-      })
-      .then((content) => this.showNotification(content, a))
+    log.info('notify', a.name, added)
+    this.showNotification(content(), a)
   }
 
   private plainNotification(a: Account, added: number, total: number): { title: string; body: string } {
@@ -498,29 +616,40 @@ export class AccountManager {
     return { title: a.name, body: `${head} (${this.t('notify.total', { n: total })})` }
   }
 
-  /** Dla Gmaila dociąga nadawcę i temat z kanału Atom. */
-  private async buildNotification(a: Account, added: number, total: number): Promise<{ title: string; body: string }> {
-    if (a.provider !== 'gmail') return this.plainNotification(a, added, total)
-    const feed = await this.fetchGmailFeed(a)
-    const entries = feed.entries.slice(0, Math.min(added, 3))
-    if (!entries.length) return this.plainNotification(a, added, total)
-    if (added === 1) {
-      const e = entries[0]
+  private feedNotification(a: Account, fresh: FeedEntry[]): { title: string; body: string } {
+    if (fresh.length === 1) {
+      const e = fresh[0]
       return { title: `${e.author} · ${a.name}`, body: e.title + (e.summary ? `\n${e.summary}` : '') }
     }
-    const lines = entries.map((e) => `${e.author}: ${e.title}`)
-    if (added > entries.length) lines.push(this.t('notify.more', { n: added - entries.length }))
-    return { title: `${this.t('notify.many', { n: added })} · ${a.name}`, body: lines.join('\n') }
+    const lines = fresh.slice(0, 3).map((e) => `${e.author}: ${e.title}`)
+    if (fresh.length > 3) lines.push(this.t('notify.more', { n: fresh.length - 3 }))
+    return { title: `${this.t('notify.many', { n: fresh.length })} · ${a.name}`, body: lines.join('\n') }
   }
 
-  private showNotification(content: { title: string; body: string }, a: Account): void {
+  /** Bez referencji obiekt znika z pamięci i kliknięcie w powiadomienie przestaje działać. */
+  private shown = new Set<Notification>()
+
+  private showNotification(
+    content: { title: string; body: string },
+    a?: Account,
+    onResult: (r: NotifyTestResult) => void = () => undefined,
+  ): void {
     const n = new Notification({
       title: content.title,
       body: content.body,
       silent: false,
-      ...(a.icon ? { icon: nativeImage.createFromDataURL(a.icon) } : {}),
+      ...(a?.icon ? { icon: nativeImage.createFromDataURL(a.icon) } : {}),
     })
-    n.on('failed', (_e, err) => log.warn('notification failed', err))
+    this.shown.add(n)
+    if (this.shown.size > 50) this.shown.delete(this.shown.values().next().value!)
+    n.on('show', () => {
+      log.info('notification shown')
+      onResult({ ok: true })
+    })
+    n.on('failed', (_e, err) => {
+      log.warn('notification failed', err)
+      onResult({ ok: false, error: String(err) })
+    })
     n.on('click', () => {
       const win = this.getWindow()
       if (win) {
@@ -528,22 +657,26 @@ export class AccountManager {
         win.show()
         win.focus()
       }
-      this.select(a.id)
+      if (a) this.select(a.id)
     })
     n.show()
   }
 
-  testNotification(): void {
-    if (!Notification.isSupported()) return
-    const n = new Notification({ title: this.t('notify.testTitle'), body: this.t('notify.testBody') })
-    n.on('show', () => log.info('test notification shown'))
-    n.on('failed', (_e, err) => log.warn('test notification failed', err))
-    n.show()
+  /** Czy system przyjął testowe powiadomienie. */
+  testNotification(): Promise<NotifyTestResult> {
+    if (!Notification.isSupported()) return Promise.resolve({ ok: false, error: 'not supported' })
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), 5_000)
+      this.showNotification({ title: this.t('notify.testTitle'), body: this.t('notify.testBody') }, undefined, (r) => {
+        clearTimeout(timer)
+        resolve(r)
+      })
+    })
   }
 
   // ---------- usypianie i ciche sprawdzanie ----------
 
-  private peekContents = new Map<string, number>()
+  private peeks = new Map<number, { id: string; report: (count: number | null) => void }>()
 
   /** Co minutę: usypia zakładki nieużywane dłużej niż ustawiony czas. */
   sweep(): void {
@@ -560,44 +693,155 @@ export class AccountManager {
     }
   }
 
-  /** Sprawdza uśpione konta, po kolei. */
+  /** Co ustawiony czas: uśpione konta i otwarte strony, na których nie widać teraz Odebranych. */
   async checkSleeping(): Promise<void> {
-    if (this.peeking) return
-    this.peeking = true
+    if (this.checking) return
+    await this.checkAccounts(false)
+  }
+
+  /** Co minutę: otwarte zakładki Gmaila (kanał Atom jest lekki). */
+  pollLive(): void {
+    for (const a of this.data.accounts) if (a.provider === 'gmail' && this.live.has(a.id)) this.scheduleFeed(a, 0)
+  }
+
+  /** Przycisk „Sprawdź wszystkie skrzynki”: sprawdza każde konto teraz i pokazuje podsumowanie. */
+  async refreshAll(): Promise<void> {
+    if (this.refreshing || !this.data.accounts.length) return
+    this.refreshing = true
+    this.onChange()
     try {
-      for (const a of [...this.data.accounts]) {
-        if (this.live.has(a.id) || !this.find(a.id)) continue
+      while (this.checking) await this.checking
+      await this.checkAccounts(true)
+      this.showSummary()
+    } finally {
+      this.refreshing = false
+      this.onChange()
+    }
+  }
+
+  private showSummary(): void {
+    const total = this.total()
+    const failed = this.data.accounts.filter((a) => this.failed.has(a.id)).map((a) => a.name)
+    log.info('refresh all', total, 'failed', failed.length)
+    if (!this.data.settings.notifications || !Notification.isSupported()) return
+    const lines: string[] = []
+    const withUnread = this.data.accounts.filter((a) => this.unread.get(a.id))
+    if (withUnread.length) lines.push(withUnread.map((a) => `${a.name}: ${this.unread.get(a.id)}`).join(' · '))
+    if (failed.length) lines.push(this.t('notify.summaryFailed', { names: failed.join(', ') }))
+    this.showNotification({
+      title: total ? this.t('sidebar.unread', { n: total }) : this.t('notify.summaryNone'),
+      body: lines.join('\n'),
+    })
+  }
+
+  private checking: Promise<void> | null = null
+
+  private checkAccounts(force: boolean): Promise<void> {
+    const run = async (): Promise<void> => {
+      const check = async (a: Account): Promise<void> => {
+        let ok = false
         try {
-          if (a.provider === 'gmail') await this.checkGmailFeed(a)
-          else await this.peek(a)
+          ok = await this.checkAccount(a, force)
         } catch (err) {
           log.warn('check failed', a.name, err)
         }
+        if (!this.find(a.id)) return
+        if (ok) this.failed.delete(a.id)
+        else {
+          log.warn('no unread count', a.name)
+          this.failed.add(a.id)
+        }
+        this.onChange()
       }
-    } finally {
-      this.peeking = false
+      // Najwyżej trzy naraz: sprawdzenie przez stronę wczytuje całą pocztę.
+      const queue = [...this.data.accounts]
+      const worker = async (): Promise<void> => {
+        for (let a = queue.shift(); a; a = queue.shift()) if (this.find(a.id)) await check(a)
+      }
+      await Promise.all([worker(), worker(), worker()])
     }
+    const p = run().finally(() => {
+      this.checking = null
+    })
+    this.checking = p
+    return p
   }
 
-  private async checkGmailFeed(a: Account): Promise<void> {
-    let feed: { count: number | null } | null = null
+  /** Zwraca false, gdy nie udało się poznać licznika (np. konto jest wylogowane). */
+  private async checkAccount(a: Account, force: boolean): Promise<boolean> {
+    if (a.provider === 'gmail' && (await this.checkGmailFeed(a))) return true
+    const fromPage = (): number | null => (this.live.has(a.id) ? (this.pageCount.get(a.id) ?? null) : null)
+    if (!force || a.provider === 'gmail') {
+      const page = fromPage()
+      if (page !== null) {
+        this.setUnread(a.id, page, 'inbox')
+        return true
+      }
+    }
+    const password = a.imap ? getPassword(a.id) : null
+    if (a.imap && password) {
+      const r = await testImap(a.imap, password)
+      if (r.ok) {
+        this.setUnread(a.id, r.unseen, 'inbox')
+        return true
+      }
+      log.warn('imap check failed', a.name, r.error)
+    }
+    const count = (await this.peek(a)) ?? fromPage()
+    if (count === null) return false
+    this.setUnread(a.id, count, 'inbox')
+    return true
+  }
+
+  private feedTimers = new Map<string, NodeJS.Timeout>()
+
+  /** Strona zgłosiła zmianę: zapytaj kanał, a gdy nie działa, użyj liczby ze strony. */
+  private scheduleFeed(a: Account, delay = 1_500): void {
+    clearTimeout(this.feedTimers.get(a.id))
+    this.feedTimers.set(
+      a.id,
+      setTimeout(async () => {
+        this.feedTimers.delete(a.id)
+        if (await this.checkGmailFeed(a)) return
+        const page = this.pageCount.get(a.id)
+        if (page != null) this.setUnread(a.id, page, 'inbox')
+      }, delay),
+    )
+  }
+
+  private async checkGmailFeed(a: Account): Promise<boolean> {
     try {
-      feed = await this.fetchGmailFeed(a)
+      let feed = await this.fetchGmailFeed(a)
+      // Gmail z kartami liczy na stronie tylko kartę „Główne”, a pełny kanał wszystkie. Trzymaj się tego, co widać na stronie.
+      const page = this.pageCount.get(a.id)
+      if (page && feed.count !== null && feed.count !== page) {
+        const primary = !a.gmailPrimary
+        const other = await this.fetchGmailFeed(a, primary).catch(() => null)
+        if (other?.count === page && this.find(a.id)) {
+          log.info('gmail feed switched', a.name, primary ? 'primary' : 'all')
+          a.gmailPrimary = primary
+          this.persist()
+          // Pełny kanał pokaże też stare wiadomości z innych kart: to nie są nowe.
+          if (!primary) this.feedSeen.delete(a.id)
+          feed = other
+        }
+      }
+      if (feed.count === null) return false
+      this.applyFeed(a, { count: feed.count, entries: feed.entries })
+      return true
     } catch (err) {
-      log.warn('gmail feed failed, falling back to page check', a.name, String(err))
+      log.warn('gmail feed failed', a.name, String(err))
+      return false
     }
-    if (feed?.count != null) {
-      this.setUnread(a.id, feed.count)
-      return
-    }
-    // Kanał nie działa (np. Google wymaga ponownego logowania): sprawdź przez stronę w tle.
-    await this.peek(a)
   }
 
   /** Kanał Atom Gmaila: liczba nieprzeczytanych i najnowsze wiadomości (wymaga zalogowanej sesji). */
-  async fetchGmailFeed(a: Account): Promise<{ count: number | null; entries: FeedEntry[] }> {
+  async fetchGmailFeed(a: Account, primary = !!a.gmailPrimary): Promise<{ count: number | null; entries: FeedEntry[] }> {
     const base = a.url.match(/^https:\/\/mail\.google\.com\/mail\/u\/\d+\//)?.[0] ?? 'https://mail.google.com/mail/u/0/'
-    const res = await this.sessionFor(a.id).fetch(base + 'feed/atom', { cache: 'no-store' })
+    const res = await this.sessionFor(a.id).fetch(base + 'feed/atom' + (primary ? '/%5Esmartlabel_personal' : ''), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+    })
     if (!res.ok) throw new Error(`feed ${res.status}`)
     const text = await res.text()
     const parsed = parseGmailFeed(text, this.t('notify.noSubject'))
@@ -605,30 +849,37 @@ export class AccountManager {
     return parsed
   }
 
-  /** Ładuje stronę w niewidocznym widoku, czeka na licznik i go zamyka. */
-  private peek(a: Account): Promise<void> {
+  /** Ładuje stronę w niewidocznym widoku, czeka na ustalony licznik i ją zamyka. */
+  private peek(a: Account): Promise<number | null> {
     return new Promise((resolve) => {
       const view = this.createView(a)
       const wc = view.webContents
-      this.peekContents.set(a.id, wc.id)
+      const wcId = wc.id
+      let last: number | null = null
+      let stable: NodeJS.Timeout | undefined
       let done = false
       const finish = (): void => {
         if (done) return
         done = true
         clearTimeout(timer)
-        clearInterval(poll)
-        this.peekContents.delete(a.id)
+        clearTimeout(stable)
+        this.peeks.delete(wcId)
         if (!wc.isDestroyed()) wc.close()
-        resolve()
+        resolve(last)
       }
-      const before = this.unread.get(a.id)
-      const started = Date.now()
-      // Licznik przychodzi przez handleUnread; kończymy, gdy się pojawi lub po czasie.
-      const poll = setInterval(() => {
-        if (this.unread.get(a.id) !== before || (Date.now() - started > 15_000 && this.unread.get(a.id) != null)) finish()
-      }, 1000)
+      const report = (count: number | null): void => {
+        last = count
+        clearTimeout(stable)
+        if (count !== null) stable = setTimeout(finish, PEEK_STABLE_MS)
+        // Zostaje na stronie logowania (a nie tylko przez nią przechodzi): konto jest wylogowane.
+        else if (!wc.isDestroyed() && LOGIN_HOST.test(wc.getURL())) stable = setTimeout(finish, PEEK_LOGIN_MS)
+      }
+      this.peeks.set(wcId, { id: a.id, report })
       const timer = setTimeout(finish, PEEK_TIMEOUT_MS)
-      wc.loadURL(a.url).catch(() => finish())
+      // Przekierowanie logowania przerywa pierwsze wczytanie (ERR_ABORTED), ale strona dalej się ładuje.
+      wc.loadURL(a.url).catch((err: { code?: string }) => {
+        if (err?.code !== 'ERR_ABORTED') finish()
+      })
     })
   }
 
@@ -699,7 +950,10 @@ function normalizeUrl(url: string): string {
   return /^https?:\/\//i.test(t) ? t : `https://${t}`
 }
 
+type CountSource = 'feed' | 'inbox'
+
 export interface FeedEntry {
+  id: string
   title: string
   summary: string
   author: string
@@ -735,6 +989,7 @@ export function parseGmailFeed(xml: string, noSubject: string): { count: number 
     const name = decodeXml(inner(author, 'name'))
     const email = decodeXml(inner(author, 'email'))
     entries.push({
+      id: decodeXml(inner(body, 'id')) || `${email}|${decodeXml(inner(body, 'issued'))}`,
       title: decodeXml(inner(body, 'title')) || noSubject,
       summary: decodeXml(inner(body, 'summary')),
       author: name || email,
@@ -749,6 +1004,46 @@ function cleanImap(c: ImapConfig | null | undefined): ImapConfig | null {
   if (!c || !c.host?.trim() || !c.user?.trim()) return null
   const port = Math.floor(Number(c.port)) || 993
   return { host: c.host.trim(), port: Math.max(1, Math.min(65535, port)), secure: c.secure !== false, user: c.user.trim() }
+}
+
+function applyWebLogin(id: string, input: WebLoginInput): void {
+  const user = String(input.user ?? '').trim()
+  const password = input.password || getWebLogin(id)?.password || ''
+  if (!password) return
+  try {
+    setWebLogin(id, { user, password, auto: input.auto !== false })
+  } catch (err) {
+    log.error('cannot store web login', err)
+  }
+}
+
+const persistedSessions = new WeakSet<Session>()
+
+/**
+ * Wiele poczt (np. Roundcube) loguje ciasteczkiem „sesyjnym”, które przeglądarka kasuje przy zamknięciu.
+ * W Mailowo zamknięcie aplikacji nie powinno wylogowywać, więc takie ciasteczka dostają termin ważności.
+ */
+function keepSessionCookies(ses: Session): void {
+  if (persistedSessions.has(ses)) return
+  persistedSessions.add(ses)
+  ses.cookies.on('changed', (_e, cookie, _cause, removed) => {
+    if (removed || !cookie.session || !cookie.domain) return
+    const host = cookie.domain.replace(/^\./, '')
+    const url = `${cookie.secure ? 'https' : 'http'}://${host}${cookie.path || '/'}`
+    ses.cookies
+      .set({
+        url,
+        name: cookie.name,
+        value: cookie.value,
+        ...(cookie.hostOnly ? {} : { domain: cookie.domain }),
+        path: cookie.path,
+        secure: cookie.secure,
+        httpOnly: cookie.httpOnly,
+        sameSite: cookie.sameSite,
+        expirationDate: Math.floor(Date.now() / 1000) + 14 * 24 * 3600,
+      })
+      .catch((err) => log.warn('keep cookie failed', cookie.name, String(err)))
+  })
 }
 
 function storePassword(id: string, password: string): void {

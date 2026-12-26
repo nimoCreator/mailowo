@@ -56,6 +56,29 @@
       {{ t('account.notify') }}
     </label>
 
+    <details v-if="form.provider === 'custom'" class="imap" :open="webOn" @toggle="onWebToggle">
+      <summary>
+        <span class="chev">›</span> 🔑 {{ t('weblogin.title') }}
+        <span v-if="webSaved" class="pill">✓</span>
+      </summary>
+      <p class="hint">{{ t('weblogin.about') }}</p>
+      <label class="field">
+        <span>{{ t('weblogin.user') }}</span>
+        <input v-model="web.user" type="text" autocomplete="off" placeholder="name@example.com" />
+      </label>
+      <label class="field">
+        <span>{{ t('weblogin.password') }}</span>
+        <input v-model="web.password" type="password" autocomplete="new-password" :placeholder="webSaved ? t('imap.passwordSaved') : ''" />
+      </label>
+      <label class="check">
+        <input v-model="web.auto" type="checkbox" />
+        {{ t('weblogin.auto') }}
+      </label>
+      <div v-if="webSaved" class="imap-actions">
+        <button class="btn small danger" @click="removeWeb">{{ t('weblogin.remove') }}</button>
+      </div>
+    </details>
+
     <details class="imap" :open="imapOn" @toggle="onImapToggle">
       <summary>
         <span class="chev">›</span> 🤖 {{ t('imap.title') }}
@@ -138,6 +161,23 @@ const testText = computed(() => {
   if (!r) return ''
   return r.ok ? t('imap.ok', { boxes: r.mailboxes, unseen: r.unseen }) : t('imap.fail', { error: r.error })
 })
+
+const webOn = ref(false)
+const webSaved = ref(false)
+const webRemoved = ref(false)
+const webInitial = { user: '', auto: true }
+const web = reactive({ user: '', password: '', auto: true })
+
+function onWebToggle(e: Event): void {
+  webOn.value = (e.target as HTMLDetailsElement).open
+}
+
+function removeWeb(): void {
+  webRemoved.value = true
+  webSaved.value = false
+  web.user = ''
+  web.password = ''
+}
 
 function onImapToggle(e: Event): void {
   imapOn.value = (e.target as HTMLDetailsElement).open
@@ -252,12 +292,33 @@ function submit(): void {
   } else if (imapRemoved.value) {
     out.imap = null
   }
+  if (form.provider === 'custom') {
+    const changed = !!web.password || (webSaved.value && (web.user.trim() !== webInitial.user || web.auto !== webInitial.auto))
+    if (changed) {
+      if (!web.password && !webSaved.value) {
+        error.value = t('weblogin.errFields')
+        return
+      }
+      out.webLogin = { user: web.user.trim(), auto: web.auto, ...(web.password ? { password: web.password } : {}) }
+    } else if (webRemoved.value) {
+      out.webLogin = null
+    }
+  }
   emit('save', out)
 }
 
 onMounted(async () => {
   nameInput.value?.focus()
   if (props.account) hasSavedPassword.value = await window.mailowo.hasImapPassword(props.account.id)
+  if (props.account?.provider === 'custom') {
+    const w = await window.mailowo.getWebLogin(props.account.id)
+    if (w) {
+      webSaved.value = true
+      webOn.value = true
+      web.user = webInitial.user = w.user
+      web.auto = webInitial.auto = w.auto
+    }
+  }
 })
 </script>
 

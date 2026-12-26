@@ -33,6 +33,7 @@ export class TrayController {
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: this.accounts.t('tray.open'), click: () => this.actions.show() },
+        { label: this.accounts.t('sidebar.refreshAll'), enabled: accountItems.length > 0, click: () => void this.accounts.refreshAll() },
         ...(accountItems.length ? [{ type: 'separator' as const }, ...accountItems] : []),
         { type: 'separator' },
         {

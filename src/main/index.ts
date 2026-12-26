@@ -4,7 +4,7 @@ import { initUpdater } from './updater'
 import { McpServer } from './mcp'
 import { GistSync } from './sync'
 import { testImap } from './mail'
-import { getPassword, hasPassword } from './secrets'
+import { getPassword, getWebLogin, hasPassword } from './secrets'
 import { readState, writeState } from './state'
 import { installCrashGuards, log } from './log'
 import { AccountManager, chromeUserAgent } from './accounts'
@@ -13,12 +13,20 @@ import type { AccountInput, AppInfo, ImapConfig, Settings } from '../shared/type
 
 installCrashGuards()
 
+// Windows łączy powiadomienia z aplikacją przez te identyfikatory. Muszą być ustawione od razu i zawsze takie same:
+// bez stałego CLSID Electron losuje nowy przy każdym starcie i zmienia skrót w menu Start.
+if (process.platform === 'win32') {
+  app.setAppUserModelId('pl.nimo.mailowo')
+  app.setToastActivatorCLSID('{724DBFAF-D755-4AE1-925F-86C4A815E762}')
+}
+
 let mainWindow: BrowserWindow | null = null
 let accounts: AccountManager
 let tray: TrayController | null = null
 let mcp: McpServer | null = null
 let sync: GistSync | null = null
 let quitting = false
+let taskbarBadge: { image: Electron.NativeImage | null; text: string } = { image: null, text: '' }
 const startHidden = process.argv.includes('--hidden')
 
 function resolvedTheme(): 'dark' | 'light' {
@@ -36,6 +44,10 @@ function showWindow(): void {
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
+}
+
+function applyTaskbarBadge(): void {
+  if (process.platform === 'win32') mainWindow?.setOverlayIcon(taskbarBadge.image, taskbarBadge.text)
 }
 
 function createWindow(): void {
@@ -78,6 +90,9 @@ function createWindow(): void {
   mainWindow.on('move', rememberBounds)
   mainWindow.on('maximize', () => accounts.layout())
   mainWindow.on('unmaximize', () => accounts.layout())
+
+  // Ukryte okno nie ma przycisku na pasku zadań, więc bąbelek trzeba nałożyć ponownie po pokazaniu.
+  mainWindow.on('show', applyTaskbarBadge)
 
   mainWindow.on('close', (e) => {
     if (!quitting && accounts.settings.closeToTray) {
@@ -156,7 +171,11 @@ function registerIpc(): void {
     accounts.showMenu(id, (editId) => mainWindow?.webContents.send('ui:editAccount', editId)),
   )
   ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => updateSettings(patch))
+  ipcMain.handle('accounts:refreshAll', () => accounts.refreshAll())
   ipcMain.handle('notify:test', () => accounts.testNotification())
+  ipcMain.handle('notify:settings', async () => {
+    if (process.platform === 'win32') await shell.openExternal('ms-settings:notifications')
+  })
   ipcMain.handle('mcp:info', () => mcp!.info())
   ipcMain.handle('mcp:installDesktop', () => mcp!.installDesktop())
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text)))
@@ -165,25 +184,33 @@ function registerIpc(): void {
   ipcMain.handle('sync:disconnect', () => sync!.disconnect())
   ipcMain.handle('sync:now', () => sync!.syncNow())
   ipcMain.handle('imap:has', (_e, id: string) => hasPassword(String(id)))
+  ipcMain.handle('weblogin:get', (_e, id: string) => {
+    const w = getWebLogin(String(id))
+    return w ? { user: w.user, auto: w.auto } : null
+  })
   ipcMain.handle('imap:test', (_e, cfg: ImapConfig, password: string, id: string | null) =>
     testImap(cfg, password || (id ? (getPassword(id) ?? '') : '')),
   )
   ipcMain.handle('ui:overlay', (_e, open: boolean) => accounts.setOverlay(Boolean(open)))
   ipcMain.handle('ui:badge', (_e, total: number, overlayPng: string | null, trayPng: string) => {
-    if (process.platform === 'win32' && mainWindow) {
-      if (total > 0 && overlayPng) {
-        mainWindow.setOverlayIcon(nativeImage.createFromDataURL(overlayPng), accounts.t('sidebar.unread', { n: total }))
-      } else {
-        mainWindow.setOverlayIcon(null, '')
-      }
-    }
+    taskbarBadge =
+      total > 0 && overlayPng
+        ? { image: nativeImage.createFromDataURL(overlayPng), text: accounts.t('sidebar.unread', { n: total }) }
+        : { image: null, text: '' }
+    applyTaskbarBadge()
     if (process.platform === 'darwin') app.setBadgeCount(total)
     tray?.setImage(total > 0 ? trayPng : null)
   })
 
   // Z preloadu stron poczty.
-  ipcMain.on('account:unread', (e, count: number) => {
-    if (Number.isFinite(count) && count >= 0) accounts.handleUnread(e.sender, Math.floor(count))
+  ipcMain.on('account:unread', (e, count: unknown) => {
+    if (count === null) accounts.handleUnread(e.sender, null)
+    else if (typeof count === 'number' && Number.isFinite(count) && count >= 0) accounts.handleUnread(e.sender, Math.floor(count))
+  })
+  ipcMain.handle('account:weblogin', (e) => accounts.webLoginFor(e.sender, e.senderFrame))
+  ipcMain.on('account:weblogin-captured', (e, user: unknown, password: unknown) => {
+    if (typeof user === 'string' && typeof password === 'string' && password.length <= 1000 && user.length <= 500)
+      void accounts.webLoginCaptured(e.sender, e.senderFrame, user, password)
   })
   ipcMain.on('account:debug', (_e, text: string) => log.info(String(text).slice(0, 200)))
   ipcMain.on('account:avatar', (e, url: string) => {
@@ -197,12 +224,12 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => showWindow())
 
   app.whenReady().then(() => {
-    app.setAppUserModelId('pl.nimo.mailowo')
     app.userAgentFallback = chromeUserAgent()
     log.info(`Mailowo ${app.getVersion()} start${startHidden ? ' (w tle)' : ''}`)
 
     accounts = new AccountManager(() => mainWindow)
     mcp = new McpServer(accounts)
+    mcp.repairDesktop()
     sync = new GistSync(accounts, updateSettings, () => mainWindow?.webContents.send('sync:status', sync!.status()))
     accounts.onDataChanged = () => sync?.markChanged()
     accounts.setChangeListener(pushState)
@@ -227,7 +254,10 @@ if (!app.requestSingleInstanceLock()) {
     })
     initUpdater(() => mainWindow)
 
-    setInterval(() => accounts.sweep(), 60_000)
+    setInterval(() => {
+      accounts.sweep()
+      accounts.pollLive()
+    }, 60_000)
     restartChecks()
     setTimeout(() => void accounts.checkSleeping(), 3_000)
   })

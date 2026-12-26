@@ -30,6 +30,8 @@ export interface Account {
   notify: boolean
   /** Logowanie Google jako Firefox (gdy zwykły tryb jest blokowany). */
   googleCompat?: boolean
+  /** Gmail z kartami: licz tylko kartę „Główne”, tak jak strona Gmaila (wykrywane samo). */
+  gmailPrimary?: boolean
   /** Dostęp IMAP (tylko do odczytu) dla Claude przez MCP. Hasło jest trzymane osobno, zaszyfrowane. */
   imap?: ImapConfig | null
 }
@@ -45,6 +47,21 @@ export type AccountInput = Pick<Account, 'provider' | 'name' | 'url' | 'color' |
   imap?: ImapConfig | null
   /** Nowe hasło IMAP (puste = bez zmian). Nie trafia do pliku ustawień. */
   imapPassword?: string
+  /** Zapamiętane logowanie do strony poczty (null = usuń). Trzymane zaszyfrowane, nigdy nie synchronizowane. */
+  webLogin?: WebLoginInput | null
+}
+
+export interface WebLoginInput {
+  user: string
+  /** Puste = bez zmian. */
+  password?: string
+  auto: boolean
+}
+
+/** Zapamiętane logowanie widziane przez okno ustawień (bez hasła). */
+export interface WebLoginInfo {
+  user: string
+  auto: boolean
 }
 
 export interface McpInfo {
@@ -84,6 +101,8 @@ export interface Settings {
   mcpEnabled: boolean
 }
 
+export type NotifyTestResult = { ok: true } | { ok: false; error: string }
+
 export type AccountStatus = 'awake' | 'asleep' | 'loading'
 
 export interface UiState {
@@ -92,6 +111,10 @@ export interface UiState {
   activeId: string | null
   unread: Record<string, number | null>
   status: Record<string, AccountStatus>
+  /** Konta, których licznika nie udało się ostatnio sprawdzić. */
+  failed: string[]
+  /** Trwa sprawdzanie wszystkich skrzynek na życzenie. */
+  refreshing: boolean
   /** Motyw faktycznie użyty (system rozwiązany do dark/light). */
   resolvedTheme: 'dark' | 'light'
 }
@@ -114,12 +137,15 @@ export interface MailowoApi {
   selectAccount(id: string | null): Promise<void>
   showAccountMenu(id: string): Promise<void>
   updateSettings(patch: Partial<Settings>): Promise<void>
-  testNotification(): Promise<void>
+  refreshAll(): Promise<void>
+  testNotification(): Promise<NotifyTestResult>
+  openNotificationSettings(): Promise<void>
   getMcpInfo(): Promise<McpInfo>
   installMcpDesktop(): Promise<{ ok: boolean; path?: string; error?: string }>
   copyText(text: string): Promise<void>
   testImap(config: ImapConfig, password: string, accountId: string | null): Promise<ImapTestResult>
   hasImapPassword(accountId: string): Promise<boolean>
+  getWebLogin(accountId: string): Promise<WebLoginInfo | null>
   getSyncStatus(): Promise<SyncStatus>
   onSyncStatus(cb: (s: SyncStatus) => void): () => void
   syncConnect(token: string): Promise<SyncStatus>

@@ -137,18 +137,57 @@ function outlookUnread(): number | null {
   return null
 }
 
-/** Gmail: licznik Odebranych także wtedy, gdy otwarty jest inny folder (tytuł strony nie ma wtedy liczby). */
+/**
+ * Gmail: Odebrane także wtedy, gdy otwarty jest inny folder albo wiadomość.
+ * null = z tej strony nie da się tego teraz odczytać (główny proces i tak pyta wtedy kanał Atom).
+ */
 function gmailUnread(): number | null {
   const hash = location.hash.replace(/^#/, '')
-  const inInbox = hash === '' || hash === 'inbox' || hash.startsWith('inbox/')
-  const t = document.title || ''
-  if (inInbox || /\(\d[\d\s.,]*\)/.test(t)) return fromTitle()
+  // Tylko sama lista Odebranych ma w tytule licznik Odebranych. Po otwarciu wiadomości jest tam jej temat.
+  if (/^(inbox(\/p\d+)?)?$/.test(hash)) return /gmail|@/i.test(document.title) ? fromTitle() : null
   const link = document.querySelector<HTMLAnchorElement>('a[href$="#inbox"]')
   if (!link) return null
-  const fromLabel = parseNum(link.getAttribute('aria-label') || link.title)
-  if (fromLabel !== null) return fromLabel
   const badge = link.closest('.TO')?.querySelector('.bsU')
-  return parseNum(badge?.textContent) ?? 0
+  return parseNum(link.getAttribute('aria-label') || link.title) ?? parseNum(badge?.textContent)
+}
+
+const OTHER_FOLDER =
+  /(^|[^\p{L}])(sent|drafts?|trash|junk|spam|archive|deleted|outbox|wysłane|elementy wysłane|robocze|szkice|kosz|archiwum|usunięte|śmieci|wiadomości-śmieci|niechciane)(?![\p{L}])/iu
+const INBOX_ANYWHERE = /(^|[^\p{L}])(inbox|skrzynka odbiorcza|odebrane|posteingang|boîte de réception|bandeja de entrada|posta in arrivo)(?![\p{L}])/iu
+const INBOX_WITH_COUNT = new RegExp(INBOX.source + '\\s*[([]?\\s*(\\d{1,6})?\\s*[)\\]]?$', 'i')
+
+/** Licznik przy folderze Odebrane na liście folderów (Roundcube i podobne). */
+function folderListUnread(): number | null {
+  const rc = document.querySelector('#mailboxlist li.mailbox.inbox > a, #folderlist-content li.mailbox.inbox > a')
+  if (rc) return parseNum(rc.querySelector('.unreadcount')?.textContent) ?? 0
+  for (const el of document.querySelectorAll<HTMLElement>('[role="treeitem"], nav a, aside a, li > a')) {
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim()
+    const m = text.length < 60 ? text.match(INBOX_WITH_COUNT) : null
+    // Bez liczby nie wiadomo, czy ta poczta w ogóle ją tu pokazuje.
+    if (m?.[2]) return Number(m[2])
+  }
+  return null
+}
+
+const stripCount = (t: string): string => t.replace(/[([]\s*\d[\d\s.,]*[)\]]/g, '').replace(/\s+/g, ' ').trim()
+let countedTitle: string | null = null
+
+/** Dowolna poczta WWW: lista folderów, a gdy się nie da, tytuł strony, o ile nie dotyczy innego folderu. */
+function webmailUnread(): number | null {
+  const fromList = folderListUnread()
+  if (fromList !== null) return fromList
+  const title = document.title || ''
+  if (!title) return null
+  const base = stripCount(title)
+  if (OTHER_FOLDER.test(base) && !INBOX_ANYWHERE.test(base)) return null
+  const n = fromTitle()
+  if (n) {
+    countedTitle = base
+    return n
+  }
+  // Zniknięcie liczby znaczy zero tylko wtedy, gdy to wciąż ta sama strona.
+  if (countedTitle === null || countedTitle === base || INBOX_ANYWHERE.test(base)) return 0
+  return null
 }
 
 function gmailAvatar(): string | null {
@@ -160,29 +199,34 @@ function gmailAvatar(): string | null {
 
 let lastCount: number | null | undefined
 let sentAvatar = false
+const SETTLE_MS = 12_000
 
 function tick(): void {
-  let count: number | null
-  if (providerId === 'outlook-work' || providerId === 'outlook-personal') {
-    count = outlookUnread()
-  } else if (providerId === 'gmail') {
-    count = gmailUnread()
-  } else {
-    count = fromTitle()
-  }
-  // Na stronach logowania nie zgłaszaj nic, żeby nie wyzerować licznika.
-  const host = location.hostname
-  if (/^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com)$/.test(host)) count = null
-  if (count !== null && count !== lastCount) {
-    lastCount = count
-    ipcRenderer.send('account:unread', count)
-  }
   if (providerId === 'gmail' && !sentAvatar) {
     const a = gmailAvatar()
     if (a) {
       sentAvatar = true
       ipcRenderer.send('account:avatar', a)
     }
+  }
+  let count: number | null
+  if (providerId === 'outlook-work' || providerId === 'outlook-personal') {
+    count = outlookUnread()
+  } else if (providerId === 'gmail') {
+    count = gmailUnread()
+  } else {
+    count = webmailUnread()
+  }
+  // Na stronach logowania nie zgłaszaj nic, żeby nie wyzerować licznika.
+  const host = location.hostname
+  if (/^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com)$/.test(host)) count = null
+  // Formularz logowania (także w poczcie WWW) to nie jest pusta skrzynka.
+  if (count === 0 && [...document.querySelectorAll('input[type="password"]')].some((el) => el.getClientRects().length > 0)) count = null
+  // Zaraz po wczytaniu strona nie pokazuje jeszcze licznika: takie zero nic nie znaczy.
+  if (count === 0 && performance.now() < SETTLE_MS) return
+  if (count !== lastCount) {
+    lastCount = count
+    ipcRenderer.send('account:unread', count)
   }
 }
 
@@ -192,3 +236,110 @@ window.addEventListener('DOMContentLoaded', () => {
   if (titleEl) new MutationObserver(tick).observe(titleEl, { childList: true, characterData: true, subtree: true })
   setInterval(tick, 3000)
 })
+
+// ---------- zapamiętane logowanie (własne poczty, np. Roundcube) ----------
+
+function visible(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect()
+  if (r.width === 0 || r.height === 0) return false
+  const st = getComputedStyle(el)
+  return st.visibility !== 'hidden' && st.display !== 'none'
+}
+
+function passwordField(): HTMLInputElement | null {
+  for (const el of document.querySelectorAll<HTMLInputElement>('input[type="password"]')) {
+    if (!el.disabled && !el.readOnly && visible(el)) return el
+  }
+  return null
+}
+
+/** Pole loginu: w tym samym formularzu, przed polem hasła. */
+function userField(pass: HTMLInputElement): HTMLInputElement | null {
+  const scope: ParentNode = pass.form ?? document
+  const inputs = [...scope.querySelectorAll<HTMLInputElement>('input')].filter(
+    (el) => /^(text|email|tel|)$/.test(el.type) && !el.disabled && visible(el),
+  )
+  const before = inputs.filter((el) => el.compareDocumentPosition(pass) & Node.DOCUMENT_POSITION_FOLLOWING)
+  const named = before.find((el) => el.autocomplete === 'username' || /user|login|mail|email/i.test(el.name + ' ' + el.id))
+  return named ?? before[before.length - 1] ?? null
+}
+
+function setValue(el: HTMLInputElement, value: string): void {
+  el.focus()
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+function submitForm(pass: HTMLInputElement): void {
+  const form = pass.form
+  const button =
+    (form ?? document).querySelector<HTMLElement>('button[type="submit"], input[type="submit"]') ??
+    (form ? form.querySelector<HTMLElement>('button:not([type])') : null)
+  if (button && visible(button)) button.click()
+  else if (form) form.requestSubmit()
+  else pass.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }))
+}
+
+let filledField: HTMLInputElement | null = null
+let asking = false
+
+async function tryFill(): Promise<void> {
+  const pass = passwordField()
+  if (!pass || pass === filledField || asking || pass.value) return
+  asking = true
+  try {
+    const login = (await ipcRenderer.invoke('account:weblogin')) as { user: string; password: string; submit: boolean } | null
+    filledField = pass
+    if (!login) return
+    const user = userField(pass)
+    if (user && login.user && !user.value) setValue(user, login.user)
+    setValue(pass, login.password)
+    if (login.submit) setTimeout(() => submitForm(pass), 400)
+  } finally {
+    asking = false
+  }
+}
+
+let lastSent = ''
+function capture(): void {
+  const pass = passwordField()
+  if (!pass || !pass.value) return
+  const user = userField(pass)?.value.trim() ?? ''
+  const key = user + '\u0000' + pass.value
+  if (key === lastSent) return
+  lastSent = key
+  ipcRenderer.send('account:weblogin-captured', user, pass.value)
+}
+
+if (providerId === 'custom') {
+  window.addEventListener('DOMContentLoaded', () => {
+    void tryFill()
+    // Formularz logowania może pojawić się później (strony z JavaScriptem).
+    let pending = false
+    new MutationObserver(() => {
+      if (pending) return
+      pending = true
+      setTimeout(() => {
+        pending = false
+        void tryFill()
+      }, 300)
+    }).observe(document.documentElement, { childList: true, subtree: true })
+  })
+  document.addEventListener('submit', capture, true)
+  document.addEventListener(
+    'click',
+    (e) => {
+      const t = (e.target as HTMLElement | null)?.closest('button, input[type="submit"], [role="button"]')
+      if (t) capture()
+    },
+    true,
+  )
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Enter' && (e.target as HTMLElement | null)?.tagName === 'INPUT') capture()
+    },
+    true,
+  )
+}

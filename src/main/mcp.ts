@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import type { Account, McpInfo } from '../shared/types'
 import type { AccountManager } from './accounts'
 import { getPassword } from './secrets'
@@ -146,6 +146,27 @@ export class McpServer {
     } catch (err) {
       log.error('installDesktop failed', err)
       return { ok: false, error: String((err as Error)?.message ?? err) }
+    }
+  }
+
+  /** Gdy instalacja zmieniła folder, wpis w Claude Desktop wskazuje na nieistniejący plik: popraw go. */
+  repairDesktop(): void {
+    if (process.platform !== 'win32' || !app.isPackaged) return
+    for (const p of this.desktopConfigPaths()) {
+      try {
+        if (!existsSync(p)) continue
+        const cfg = JSON.parse(readFileSync(p, 'utf8')) as Json
+        const entry = (cfg.mcpServers as Record<string, Json> | undefined)?.mailowo
+        const command = String(entry?.command ?? '')
+        if (!entry || win32.basename(command).toLowerCase() !== 'mailowo.exe' || existsSync(command)) continue
+        copyFileSync(p, p + '.mailowo-backup')
+        const { command: exe, args } = this.serverEntry()
+        Object.assign(entry, { command: exe, args })
+        writeFileSync(p, JSON.stringify(cfg, null, 2), 'utf8')
+        log.info('Claude Desktop config: poprawiona ścieżka Mailowo', p)
+      } catch (err) {
+        log.warn('repairDesktop failed', p, err)
+      }
     }
   }
 
