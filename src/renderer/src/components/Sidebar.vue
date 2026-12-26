@@ -27,7 +27,11 @@
         <span class="name">{{ a.name }}</span>
       </button>
 
-      <button class="add" :title="t('sidebar.add')" @click="$emit('add')">+</button>
+      <button class="add" :title="t('sidebar.add')" :aria-label="t('sidebar.add')" @click="$emit('add')">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14" />
+        </svg>
+      </button>
     </div>
 
     <button
@@ -178,7 +182,6 @@ function onDrop(i: number): void {
 .tab.active .indicator {
   height: 32px;
   top: 10px;
-  box-shadow: 0 0 12px var(--accent);
 }
 .avatar-wrap {
   position: relative;
@@ -221,7 +224,6 @@ function onDrop(i: number): void {
   text-align: center;
   border: 2px solid var(--bg-sidebar);
   box-sizing: content-box;
-  box-shadow: 0 2px 8px rgb(241 71 37 / 0.45);
 }
 .badge-enter-active {
   animation: badge-bounce 0.5s var(--ease-pop);
@@ -261,7 +263,9 @@ function onDrop(i: number): void {
   border: 1.5px dashed var(--panel-border);
   background: none;
   color: var(--text-muted);
-  font-size: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
   cursor: pointer;
   flex-shrink: 0;
   transition:
