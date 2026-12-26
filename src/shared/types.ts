@@ -30,6 +30,8 @@ export interface Account {
   notify: boolean
   /** Logowanie Google jako Firefox (gdy zwykły tryb jest blokowany). */
   googleCompat?: boolean
+  /** Gmail z kartami: licz tylko kartę „Główne”, tak jak strona Gmaila (wykrywane samo). */
+  gmailPrimary?: boolean
   /** Dostęp IMAP (tylko do odczytu) dla Claude przez MCP. Hasło jest trzymane osobno, zaszyfrowane. */
   imap?: ImapConfig | null
 }
@@ -84,6 +86,8 @@ export interface Settings {
   mcpEnabled: boolean
 }
 
+export type NotifyTestResult = { ok: true } | { ok: false; error: string }
+
 export type AccountStatus = 'awake' | 'asleep' | 'loading'
 
 export interface UiState {
@@ -92,6 +96,10 @@ export interface UiState {
   activeId: string | null
   unread: Record<string, number | null>
   status: Record<string, AccountStatus>
+  /** Konta, których licznika nie udało się ostatnio sprawdzić. */
+  failed: string[]
+  /** Trwa sprawdzanie wszystkich skrzynek na życzenie. */
+  refreshing: boolean
   /** Motyw faktycznie użyty (system rozwiązany do dark/light). */
   resolvedTheme: 'dark' | 'light'
 }
@@ -114,7 +122,9 @@ export interface MailowoApi {
   selectAccount(id: string | null): Promise<void>
   showAccountMenu(id: string): Promise<void>
   updateSettings(patch: Partial<Settings>): Promise<void>
-  testNotification(): Promise<void>
+  refreshAll(): Promise<void>
+  testNotification(): Promise<NotifyTestResult>
+  openNotificationSettings(): Promise<void>
   getMcpInfo(): Promise<McpInfo>
   installMcpDesktop(): Promise<{ ok: boolean; path?: string; error?: string }>
   copyText(text: string): Promise<void>

@@ -6,11 +6,14 @@
       :unread="state.unread"
       :theme="state.resolvedTheme"
       :status="state.status"
+      :failed="state.failed"
+      :refreshing="state.refreshing"
       @select="select"
       @menu="(id) => window.mailowo.showAccountMenu(id)"
       @add="dialog = { kind: 'account', account: null }"
       @settings="dialog = { kind: 'settings' }"
       @toggle-theme="toggleTheme"
+      @refresh="window.mailowo.refreshAll()"
       @reorder="(ids) => window.mailowo.reorderAccounts(ids)"
     />
 
@@ -84,6 +87,8 @@ const state = reactive<UiState>({
   activeId: null,
   unread: {},
   status: {},
+  failed: [],
+  refreshing: false,
   resolvedTheme: 'dark',
 })
 const dialog = ref<Dialog>(null)

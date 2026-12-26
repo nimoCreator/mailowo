@@ -22,6 +22,7 @@
           <Transition name="badge">
             <span v-if="(unread[a.id] ?? 0) > 0" :key="unread[a.id]!" class="badge">{{ badge(unread[a.id]!) }}</span>
           </Transition>
+          <span v-if="failed.includes(a.id)" class="warn" aria-hidden="true">!</span>
         </div>
         <span class="name">{{ a.name }}</span>
       </button>
@@ -29,6 +30,22 @@
       <button class="add" :title="t('sidebar.add')" @click="$emit('add')">+</button>
     </div>
 
+    <button
+      v-if="accounts.length"
+      class="tool refresh"
+      :class="{ busy: refreshing }"
+      :disabled="refreshing"
+      :title="refreshing ? t('sidebar.refreshing') : `${t('sidebar.refreshAll')} (Ctrl+Shift+R)`"
+      :aria-label="t('sidebar.refreshAll')"
+      @click="$emit('refresh')"
+    >
+      <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"
+        />
+      </svg>
+    </button>
     <button class="tool theme" :title="theme === 'dark' ? t('sidebar.toLight') : t('sidebar.toDark')" @click="$emit('toggleTheme')">
       <Transition name="spin" mode="out-in">
         <svg v-if="theme === 'dark'" key="moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
@@ -62,9 +79,11 @@ const props = defineProps<{
   activeId: string | null
   unread: Record<string, number | null>
   status: Record<string, AccountStatus>
+  failed: string[]
+  refreshing: boolean
   theme: 'dark' | 'light'
 }>()
-const emit = defineEmits<{ select: [id: string]; menu: [id: string]; add: []; settings: []; toggleTheme: []; reorder: [ids: string[]] }>()
+const emit = defineEmits<{ select: [id: string]; menu: [id: string]; add: []; settings: []; toggleTheme: []; refresh: []; reorder: [ids: string[]] }>()
 
 const dragIndex = ref<number | null>(null)
 const overIndex = ref<number | null>(null)
@@ -77,6 +96,7 @@ function tooltip(a: Account, i: number): string {
   const n = props.unread[a.id]
   const parts = [i < 9 ? `${a.name} (Ctrl+${i + 1})` : a.name]
   if (n != null) parts.push(n ? t('sidebar.unread', { n }) : t('sidebar.noUnread'))
+  if (props.failed.includes(a.id)) parts.push(t('sidebar.failed'))
   if (props.status[a.id] === 'asleep') parts.push(t('sidebar.asleep'))
   return parts.join(' · ')
 }
@@ -285,8 +305,37 @@ function onDrop(i: number): void {
 .settings svg {
   transition: transform var(--t-rest) var(--ease-pop);
 }
-.theme:hover {
+.theme:hover,
+.refresh:hover,
+.refresh.busy {
   color: var(--accent);
+}
+.refresh.busy {
+  cursor: default;
+}
+.refresh.busy svg {
+  animation: refresh-spin 0.9s linear infinite;
+}
+@keyframes refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.warn {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #f29900;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  border: 2px solid var(--bg-sidebar);
+  box-sizing: content-box;
 }
 .spin-enter-active,
 .spin-leave-active {

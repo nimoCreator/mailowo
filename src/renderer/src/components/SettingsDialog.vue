@@ -40,6 +40,12 @@
       </label>
       <button class="btn small" @click="testNotify">🔔 {{ t('settings.notifyTest') }}</button>
     </div>
+    <div v-if="notifyResult" class="line">
+      <p class="hint">
+        {{ notifyResult.ok ? t('settings.notifySent') : t('settings.notifyFailed', { error: notifyResult.error }) }}
+      </p>
+      <button class="btn small" @click="openNotifySettings">{{ t('settings.notifyOpen') }}</button>
+    </div>
 
     <h3>{{ t('settings.memory') }}</h3>
     <div class="row">
@@ -129,7 +135,7 @@ import Modal from './Modal.vue'
 import LanguageSwitch from './LanguageSwitch.vue'
 import { t } from '@/i18n'
 import type { MessageKey } from '@root/src/shared/i18n'
-import type { AppInfo, McpInfo, Settings, SyncStatus, Theme, UpdateStatus } from '@root/src/shared/types'
+import type { AppInfo, McpInfo, NotifyTestResult, Settings, SyncStatus, Theme, UpdateStatus } from '@root/src/shared/types'
 
 const props = defineProps<{ settings: Settings }>()
 defineEmits<{ close: []; whatsNew: [] }>()
@@ -177,7 +183,11 @@ function setNum(key: 'sleepAfterMin' | 'checkEveryMin', e: Event): void {
 const check = (): Promise<void> => window.mailowo.checkForUpdates()
 const install = (): Promise<void> => window.mailowo.installUpdate()
 const openLogs = (): Promise<void> => window.mailowo.openLogs()
-const testNotify = (): Promise<void> => window.mailowo.testNotification()
+const openNotifySettings = (): Promise<void> => window.mailowo.openNotificationSettings()
+const notifyResult = ref<NotifyTestResult | null>(null)
+async function testNotify(): Promise<void> {
+  notifyResult.value = await window.mailowo.testNotification()
+}
 
 const mcpInfo = ref<McpInfo | null>(null)
 const mcpMsg = ref('')
@@ -248,6 +258,14 @@ h3 {
   justify-content: space-between;
   gap: var(--unit-m);
   margin-bottom: var(--unit-s);
+}
+.line .hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.line .btn {
+  flex-shrink: 0;
 }
 .line > span {
   font-weight: 600;

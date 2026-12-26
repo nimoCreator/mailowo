@@ -137,18 +137,57 @@ function outlookUnread(): number | null {
   return null
 }
 
-/** Gmail: licznik Odebranych także wtedy, gdy otwarty jest inny folder (tytuł strony nie ma wtedy liczby). */
+/**
+ * Gmail: Odebrane także wtedy, gdy otwarty jest inny folder albo wiadomość.
+ * null = z tej strony nie da się tego teraz odczytać (główny proces i tak pyta wtedy kanał Atom).
+ */
 function gmailUnread(): number | null {
   const hash = location.hash.replace(/^#/, '')
-  const inInbox = hash === '' || hash === 'inbox' || hash.startsWith('inbox/')
-  const t = document.title || ''
-  if (inInbox || /\(\d[\d\s.,]*\)/.test(t)) return fromTitle()
+  // Tylko sama lista Odebranych ma w tytule licznik Odebranych. Po otwarciu wiadomości jest tam jej temat.
+  if (/^(inbox(\/p\d+)?)?$/.test(hash)) return /gmail|@/i.test(document.title) ? fromTitle() : null
   const link = document.querySelector<HTMLAnchorElement>('a[href$="#inbox"]')
   if (!link) return null
-  const fromLabel = parseNum(link.getAttribute('aria-label') || link.title)
-  if (fromLabel !== null) return fromLabel
   const badge = link.closest('.TO')?.querySelector('.bsU')
-  return parseNum(badge?.textContent) ?? 0
+  return parseNum(link.getAttribute('aria-label') || link.title) ?? parseNum(badge?.textContent)
+}
+
+const OTHER_FOLDER =
+  /(^|[^\p{L}])(sent|drafts?|trash|junk|spam|archive|deleted|outbox|wysłane|elementy wysłane|robocze|szkice|kosz|archiwum|usunięte|śmieci|wiadomości-śmieci|niechciane)(?![\p{L}])/iu
+const INBOX_ANYWHERE = /(^|[^\p{L}])(inbox|skrzynka odbiorcza|odebrane|posteingang|boîte de réception|bandeja de entrada|posta in arrivo)(?![\p{L}])/iu
+const INBOX_WITH_COUNT = new RegExp(INBOX.source + '\\s*[([]?\\s*(\\d{1,6})?\\s*[)\\]]?$', 'i')
+
+/** Licznik przy folderze Odebrane na liście folderów (Roundcube i podobne). */
+function folderListUnread(): number | null {
+  const rc = document.querySelector('#mailboxlist li.mailbox.inbox > a, #folderlist-content li.mailbox.inbox > a')
+  if (rc) return parseNum(rc.querySelector('.unreadcount')?.textContent) ?? 0
+  for (const el of document.querySelectorAll<HTMLElement>('[role="treeitem"], nav a, aside a, li > a')) {
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim()
+    const m = text.length < 60 ? text.match(INBOX_WITH_COUNT) : null
+    // Bez liczby nie wiadomo, czy ta poczta w ogóle ją tu pokazuje.
+    if (m?.[2]) return Number(m[2])
+  }
+  return null
+}
+
+const stripCount = (t: string): string => t.replace(/[([]\s*\d[\d\s.,]*[)\]]/g, '').replace(/\s+/g, ' ').trim()
+let countedTitle: string | null = null
+
+/** Dowolna poczta WWW: lista folderów, a gdy się nie da, tytuł strony, o ile nie dotyczy innego folderu. */
+function webmailUnread(): number | null {
+  const fromList = folderListUnread()
+  if (fromList !== null) return fromList
+  const title = document.title || ''
+  if (!title) return null
+  const base = stripCount(title)
+  if (OTHER_FOLDER.test(base) && !INBOX_ANYWHERE.test(base)) return null
+  const n = fromTitle()
+  if (n) {
+    countedTitle = base
+    return n
+  }
+  // Zniknięcie liczby znaczy zero tylko wtedy, gdy to wciąż ta sama strona.
+  if (countedTitle === null || countedTitle === base || INBOX_ANYWHERE.test(base)) return 0
+  return null
 }
 
 function gmailAvatar(): string | null {
@@ -160,29 +199,34 @@ function gmailAvatar(): string | null {
 
 let lastCount: number | null | undefined
 let sentAvatar = false
+const SETTLE_MS = 12_000
 
 function tick(): void {
-  let count: number | null
-  if (providerId === 'outlook-work' || providerId === 'outlook-personal') {
-    count = outlookUnread()
-  } else if (providerId === 'gmail') {
-    count = gmailUnread()
-  } else {
-    count = fromTitle()
-  }
-  // Na stronach logowania nie zgłaszaj nic, żeby nie wyzerować licznika.
-  const host = location.hostname
-  if (/^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com)$/.test(host)) count = null
-  if (count !== null && count !== lastCount) {
-    lastCount = count
-    ipcRenderer.send('account:unread', count)
-  }
   if (providerId === 'gmail' && !sentAvatar) {
     const a = gmailAvatar()
     if (a) {
       sentAvatar = true
       ipcRenderer.send('account:avatar', a)
     }
+  }
+  let count: number | null
+  if (providerId === 'outlook-work' || providerId === 'outlook-personal') {
+    count = outlookUnread()
+  } else if (providerId === 'gmail') {
+    count = gmailUnread()
+  } else {
+    count = webmailUnread()
+  }
+  // Na stronach logowania nie zgłaszaj nic, żeby nie wyzerować licznika.
+  const host = location.hostname
+  if (/^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com)$/.test(host)) count = null
+  // Formularz logowania (także w poczcie WWW) to nie jest pusta skrzynka.
+  if (count === 0 && [...document.querySelectorAll('input[type="password"]')].some((el) => el.getClientRects().length > 0)) count = null
+  // Zaraz po wczytaniu strona nie pokazuje jeszcze licznika: takie zero nic nie znaczy.
+  if (count === 0 && performance.now() < SETTLE_MS) return
+  if (count !== lastCount) {
+    lastCount = count
+    ipcRenderer.send('account:unread', count)
   }
 }
 
