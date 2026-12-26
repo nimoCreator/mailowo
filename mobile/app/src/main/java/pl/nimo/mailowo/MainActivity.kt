@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 if (app.store.state.value.syncUser != null) app.sync.pull()
                 launch { app.checker.checkAll() }
+                launch { app.updater.check() }
                 while (true) {
                     delay(10_000)
                     val id = (screen as? Screen.Mailbox)?.id ?: continue

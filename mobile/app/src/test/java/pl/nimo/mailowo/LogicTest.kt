@@ -106,6 +106,16 @@ class LogicTest {
         assertEquals(true, "Windows" in browserUserAgent(ua, true) && "Chrome/143." in browserUserAgent(ua, true))
     }
 
+    @Test fun findsNewestPhoneRelease() {
+        fun release(tag: String, extra: String = "") = """{"tag_name":"$tag","body":"- Nowe","assets":[{"name":"opis.txt"},
+            {"name":"Mailowo.apk","size":5,"digest":"sha256:ab","browser_download_url":"https://github.com/x/$tag.apk"}]$extra}"""
+        val all = org.json.JSONArray(listOf(release("v0.9.0"), release("android-v0.9.0"), release("android-v0.10.0"),
+            release("android-v2.0.0", ",\"draft\":true"), release("android-v0.2.0")).joinToString(",", "[", "]"))
+        assertEquals(Update("0.10.0", "https://github.com/x/android-v0.10.0.apk", 5, "ab", "- Nowe"), findUpdate(all, "0.2.0"))
+        assertNull(findUpdate(all, "0.10.0"))
+        assertNull(findUpdate(org.json.JSONArray("[]"), "0.1.0"))
+    }
+
     @Test fun initials() {
         assertEquals("JK", gmail.copy(name = "jan kowalski").initials)
         assertEquals("PR", gmail.initials)

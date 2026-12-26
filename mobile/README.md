@@ -13,6 +13,11 @@ Kotlin + Jetpack Compose. Każde konto to osobny profil WebView, tak jak osobna 
 bash emulator-test.sh            # testy i zrzuty ekranu na podłączonym telefonie lub emulatorze
 ```
 
-Aktualizacje instalują się na poprzednią wersję tylko wtedy, gdy APK ma ten sam podpis. Klucz jest poza
-repozytorium; wskazują go zmienne `MAILOWO_KEYSTORE` i `MAILOWO_KEYSTORE_PASSWORD`. Przy każdym wydaniu
-podbij `versionCode` i `versionName` w `app/build.gradle.kts`.
+## Wydanie nowej wersji
+
+1. Podbij `versionCode` i `versionName` w `app/build.gradle.kts`, dopisz sekcję w `CHANGELOG.md`.
+2. Po scaleniu do `main` uruchom workflow **Mobile release**.
+
+Telefon sprawdza publiczne `nimoCreator/mailowo-releases` (tagi `android-vX.Y.Z`) i sam proponuje aktualizację.
+Android przyjmie ją tylko z tym samym podpisem. Klucz jest poza repozytorium: w sekrecie `MOBILE_SIGNING`
+(`hasło:plik-w-base64`), a lokalnie w zmiennych `MAILOWO_KEYSTORE` i `MAILOWO_KEYSTORE_PASSWORD`.

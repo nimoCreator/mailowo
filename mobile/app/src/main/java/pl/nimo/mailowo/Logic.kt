@@ -1,5 +1,6 @@
 package pl.nimo.mailowo
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLDecoder
@@ -117,4 +118,39 @@ fun browserUserAgent(webViewUa: String, desktop: Boolean): String {
         return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome.0.0.0 Safari/537.36"
     }
     return webViewUa.replace("; wv)", ")").replace(Regex("\\s?Version/[\\d.]+"), "")
+}
+
+/** Nowsze wydanie aplikacji na telefon. */
+data class Update(val version: String, val url: String, val size: Long, val sha256: String?, val notes: String)
+
+const val RELEASE_TAG = "android-v"
+
+fun isNewer(candidate: String, current: String): Boolean {
+    fun parts(v: String) = v.split('.').map { it.toIntOrNull() ?: 0 }
+    val a = parts(candidate)
+    val b = parts(current)
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val d = a.getOrElse(i) { 0 }.compareTo(b.getOrElse(i) { 0 })
+        if (d != 0) return d > 0
+    }
+    return false
+}
+
+/** Wydania na Windows i na telefon są w jednym repozytorium; telefon patrzy tylko na tagi android-vX.Y.Z. */
+fun findUpdate(releases: JSONArray, current: String): Update? {
+    var best: Update? = null
+    for (i in 0 until releases.length()) {
+        val r = releases.getJSONObject(i)
+        val tag = r.optString("tag_name")
+        if (r.optBoolean("draft") || !Regex("$RELEASE_TAG\\d+\\.\\d+\\.\\d+").matches(tag)) continue
+        val version = tag.removePrefix(RELEASE_TAG)
+        if (!isNewer(version, best?.version ?: current)) continue
+        val assets = r.optJSONArray("assets") ?: continue
+        val apk = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.optString("name").endsWith(".apk") } ?: continue
+        val url = apk.optString("browser_download_url")
+        if (!url.startsWith("https://github.com/")) continue
+        val digest = apk.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
+        best = Update(version, url, apk.optLong("size"), digest, r.optString("body").trim())
+    }
+    return best
 }

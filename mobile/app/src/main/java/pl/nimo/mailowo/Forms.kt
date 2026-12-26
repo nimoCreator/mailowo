@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -131,7 +132,27 @@ fun SettingsScreen(app: App, activity: MainActivity, state: State, text: Strings
         Section(text.language) {
             Choice(listOf("pl" to "Polski", "en" to "English"), state.settings.language) { v -> set { it.copy(language = v) } }
         }
-        Hint("${text.version} ${BuildConfig.VERSION_NAME}")
+        val update by app.updater.state.collectAsStateWithLifecycle()
+        Section("${text.version} ${BuildConfig.VERSION_NAME}") {
+            if (update.available != null) {
+                UpdateDetails(app, activity, update, text)
+            } else {
+                if (update.latest) Hint(text.updateLatest)
+                if (update.failed) Hint(text.updateFailed)
+                OutlinedButton(enabled = !update.busy, onClick = { app.scope.launch { app.updater.check(force = true) } }) { Text(text.updateCheck) }
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateDetails(app: App, activity: MainActivity, update: UpdateState, text: Strings) {
+    val available = update.available ?: return
+    Text(text.updateAvailable(available.version), fontWeight = FontWeight.Bold)
+    if (available.notes.isNotEmpty()) Hint(available.notes)
+    if (update.failed) Text(text.updateFailed, color = MaterialTheme.colorScheme.error)
+    Button(enabled = !update.busy, onClick = { app.scope.launch { app.updater.install(activity) } }) {
+        Text(if (update.busy) text.updating else text.updateNow)
     }
 }
 

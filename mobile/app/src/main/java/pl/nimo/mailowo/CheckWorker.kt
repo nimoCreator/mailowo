@@ -19,6 +19,7 @@ class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         withContext(Dispatchers.Main) {
             if (app.store.state.value.syncUser != null) app.sync.pull()
             app.checker.checkAll()
+            app.updater.check()?.let { Notifier.update(app, it) }
         }
         return Result.success()
     }

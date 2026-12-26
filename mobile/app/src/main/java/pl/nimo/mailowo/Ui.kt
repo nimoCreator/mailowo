@@ -169,7 +169,7 @@ private fun MainScreen(app: App, activity: MainActivity, state: State, text: Str
             current != null -> Mailbox(app, current, inside.imePadding())
             state.accounts.isEmpty() -> Empty(activity, text, inside)
             else -> PullToRefreshBox(isRefreshing = false, onRefresh = { app.scope.launch { app.checker.checkAll() } }, modifier = inside) {
-                Overview(activity, state, text)
+                Overview(app, activity, state, text)
             }
         }
     }
@@ -284,9 +284,16 @@ fun Avatar(account: Account, size: Dp) {
 
 /** Nowe wiadomości ze wszystkich kont na jednym ekranie. */
 @Composable
-private fun Overview(activity: MainActivity, state: State, text: Strings) {
+private fun Overview(app: App, activity: MainActivity, state: State, text: Strings) {
     val context = LocalContext.current
+    val update by app.updater.state.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (update.available != null) item(key = "update") {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) { UpdateDetails(app, activity, update, text) }
+        }
         items(state.accounts, key = { it.id }) { a ->
             val inbox = state.inbox(a.id)
             Column(

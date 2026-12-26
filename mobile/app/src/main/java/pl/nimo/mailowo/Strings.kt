@@ -89,6 +89,13 @@ class Strings(private val pl: Boolean) {
     val system = t("Systemowy", "System")
     val language = t("Język", "Language")
     val version = t("Wersja", "Version")
+    fun updateAvailable(v: String) = t("Jest nowa wersja $v", "Version $v is available")
+    val updateTap = t("Dotknij, aby zaktualizować Mailowo.", "Tap to update Mailowo.")
+    val updateNow = t("Zaktualizuj", "Update")
+    val updating = t("Pobieram…", "Downloading…")
+    val updateCheck = t("Sprawdź aktualizacje", "Check for updates")
+    val updateLatest = t("Masz najnowszą wersję.", "You have the latest version.")
+    val updateFailed = t("Nie udało się. Spróbuj ponownie później.", "That didn’t work. Try again later.")
     val webViewTooOld = t(
         "Zaktualizuj „Android System WebView” w Sklepie Play. Ta wersja nie pozwala na kilka osobnych logowań.",
         "Update “Android System WebView” in the Play Store. This version cannot keep several sign-ins apart.",

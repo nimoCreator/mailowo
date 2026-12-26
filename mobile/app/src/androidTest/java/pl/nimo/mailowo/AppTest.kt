@@ -103,6 +103,15 @@ class AppTest {
         assertEquals(false, app.store.state.value.checking)
     }
 
+    /** Uruchamiany osobno przez emulator-test.sh: udana aktualizacja zamyka aplikację razem z testem. */
+    @Test fun selfUpdate() {
+        val path = InstrumentationRegistry.getArguments().getString("updateApk")
+        org.junit.Assume.assumeTrue(path != null)
+        ActivityScenario.launch(MainActivity::class.java)
+        app.updater.installFile(java.io.File(path!!))
+        Thread.sleep(30_000)
+    }
+
     @Test fun screens() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             shot("1-start")

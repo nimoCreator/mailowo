@@ -1,8 +1,9 @@
 // Wycina z CHANGELOG.md sekcję dla wersji z package.json i zapisuje ją do release-notes.md.
+// Dla aplikacji na telefon: node ../scripts/release-notes.mjs <wersja>, uruchomione w mobile/.
 // Kończy się błędem, gdy sekcji brak, żeby nie wydać wersji bez opisu.
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+const version = process.argv[2] ?? JSON.parse(readFileSync('package.json', 'utf8')).version
 const lines = readFileSync('CHANGELOG.md', 'utf8').split(/\r?\n/)
 const start = lines.findIndex((l) => l.startsWith(`## [${version}]`))
 if (start === -1) {

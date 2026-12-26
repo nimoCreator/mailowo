@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
 
 object Notifier {
@@ -44,6 +45,15 @@ object Notifier {
     fun test(app: App) {
         val text = Strings(app.store.state.value.settings.language == "pl")
         post(app, "test", base(app, null, "Mailowo", text.testBody).build())
+    }
+
+    /** O każdej nowej wersji najwyżej raz. */
+    fun update(app: App, update: Update) {
+        val prefs = app.getSharedPreferences("updates", Context.MODE_PRIVATE)
+        if (prefs.getString("notified", null) == update.version) return
+        val text = Strings(app.store.state.value.settings.language == "pl")
+        post(app, "update", base(app, null, text.updateAvailable(update.version), text.updateTap).setCategory(null).build())
+        prefs.edit { putString("notified", update.version) }
     }
 
     fun cancel(app: App, account: Account) = NotificationManagerCompat.from(app).cancel(account.id, ID)
