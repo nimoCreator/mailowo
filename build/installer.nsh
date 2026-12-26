@@ -10,9 +10,22 @@
   ${if} $R8 != ""
   ${andIf} $R8 != $INSTDIR
   ${andIf} ${FileExists} "$R8\${UNINSTALL_FILENAME}"
-    # Uruchamiany z Program Files, a nie z kopii w TEMP, żeby nie podnosić uprawnień plikowi, który każdy może podmienić.
-    # _?= musi być ostatnie i bez cudzysłowu; dzięki niemu instalator czeka na koniec odinstalowania.
-    ExecShellWait "runas" "$R8\${UNINSTALL_FILENAME}" "/S /KEEP_APP_DATA /allusers --updated _?=$R8"
+    # Uruchamiany z Program Files, a nie z własnej kopii w TEMP, żeby nie prosić o uprawnienia dla pliku, który każdy może podmienić.
+    # Bez _?=: deinstalator zamyka wszystkie procesy ze swojego folderu, więc sam musi najpierw z niego wyjść (NSIS robi to za niego).
+    # Przez to wraca od razu, a koniec odinstalowania poznajemy po zniknięciu wpisu w rejestrze (najwyżej 60 s).
+    ClearErrors
+    ExecShellWait "runas" "$R8\${UNINSTALL_FILENAME}" "/S /KEEP_APP_DATA /allusers --updated"
+    ${ifNot} ${Errors}
+      StrCpy $R7 0
+      ${do}
+        Sleep 500
+        IntOp $R7 $R7 + 1
+        ReadRegStr $R9 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+        ${if} $R9 == ""
+          ${break}
+        ${endIf}
+      ${loopUntil} $R7 >= 120
+    ${endIf}
     ClearErrors
   ${endIf}
 !macroend
