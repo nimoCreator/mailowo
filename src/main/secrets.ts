@@ -65,3 +65,34 @@ export function deletePassword(accountId: string): void {
   delete all[accountId]
   writeAll(all)
 }
+
+// ---------- logowanie do strony poczty (webmail) ----------
+
+export interface WebLogin {
+  user: string
+  password: string
+  /** Automatycznie wyślij formularz po wypełnieniu. */
+  auto: boolean
+}
+
+const webKey = (accountId: string): string => `web:${accountId}`
+
+export function getWebLogin(accountId: string): WebLogin | null {
+  const raw = getPassword(webKey(accountId))
+  if (!raw) return null
+  try {
+    const v = JSON.parse(raw) as Partial<WebLogin>
+    if (typeof v.password !== 'string' || !v.password) return null
+    return { user: typeof v.user === 'string' ? v.user : '', password: v.password, auto: v.auto !== false }
+  } catch {
+    return null
+  }
+}
+
+export function setWebLogin(accountId: string, login: WebLogin): void {
+  setPassword(webKey(accountId), JSON.stringify(login))
+}
+
+export function deleteWebLogin(accountId: string): void {
+  deletePassword(webKey(accountId))
+}

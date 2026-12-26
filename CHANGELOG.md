@@ -4,6 +4,12 @@ All notable changes to Mailowo. Newest first.
 
 ## [0.5.1] - 2026-12-26
 
+- Fixed unread counts and notifications disappearing when a folder other than Inbox, or an open message, is shown (Gmail, Outlook and other webmail).
+- New button in the sidebar that checks all mailboxes at once, including sleeping ones, and shows a summary. Also in the tray menu and under Ctrl+Shift+R.
+- Mailboxes that could not be checked, for example because they are signed out, are marked with an exclamation mark.
+- More reliable Windows notifications. The test in Settings now says whether Windows accepted it and links to the Windows notification settings.
+- Saved sign-in for webmail accounts (Other mail): Mailowo offers to save the password after you sign in, then fills it in and signs you in automatically. Edit or remove it in the account settings.
+- Webmail sessions no longer end when Mailowo is closed.
 - Updates install without the setup wizard: click "Restart" in Settings and Mailowo comes back on its own.
 - Mailowo now always installs for the current user only, so updates no longer ask for administrator permission. If your copy is in Program Files, this update moves it and Windows asks for permission one last time. Accounts, sign-ins and settings stay. A Mailowo icon pinned to the taskbar may need to be pinned again.
 - The Mailowo entry in Claude Desktop is corrected automatically after the move. Restart Claude once to reconnect.
